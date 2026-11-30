@@ -54,18 +54,30 @@ typedef struct {
     } u;
 } cmd;
 
-#define MAX_CMDS   65536
-#define MAX_STATES 32768
-#define MAX_VERTS  (1 << 19)
+/* A game frame's recording. The lists start at these sizes and double as a frame needs them:
+ * with full-detail models and ground, the longer draw distance and a wide screen a forest passed
+ * 65536 commands on a phone, the in-between frames went up without the draws that didn't fit (the
+ * near ground among them), and textures flickered away and back. A frame past the limits (or out
+ * of memory) gets no in-between frames: one is never shown incomplete. */
+#define FIRST_CMDS   (1 << 16)
+#define FIRST_STATES (1 << 15)
+#define FIRST_VERTS  (1 << 19)
+#define LIMIT_CMDS   (1 << 20)
+#define LIMIT_STATES (1 << 19)
+#define LIMIT_VERTS  (1 << 21)
 #define MAX_DEFER  1024
+#define BIG_FRAME  16384   /* draws: frames from this size on are logged as they get bigger */
 
-static cmd g_cmds[MAX_CMDS];
-static gfx_state g_states[MAX_STATES];
-static gfx_vertex g_verts[MAX_VERTS];
-static rec_prev g_prevs[MAX_VERTS];
+static cmd *g_cmds;
+static gfx_state *g_states;
+static gfx_vertex *g_verts;
+static rec_prev *g_prevs;
+static int g_cap_cmds, g_cap_states, g_cap_verts;
 static gfx_vertex g_out[65536];
 static gfx_tex *g_defer[MAX_DEFER];
-static int g_ncmds, g_nstates, g_nverts, g_ndefer, g_overflow;
+static int g_ncmds, g_nstates, g_nverts, g_ndraws, g_ndefer, g_overflow;
+static gfx_tex *g_last_tex;   /* the texture last recorded, if g_has_tex */
+static int g_has_tex;
 static int g_on;
 static volatile int g_mult = 1;      /* presents per 1/60 s (2 = 120 fps) */
 static volatile int g_mult_failed;   /* 120 fps couldn't be kept: 60 until it's asked for again */
@@ -89,9 +101,70 @@ void rec_enable(int on)
 void rec_debug(int mid_only, int timing) { g_mid_only = mid_only; g_timing = timing; }
 int rec_enabled(void) { return g_on; }
 
+/* the capacity, from `first` and doubling, that holds `need` items; 0 past `limit` */
+static int capacity_for(int cap, int need, int first, int limit)
+{
+    if (need > limit)
+        return 0;
+    if (!cap)
+        cap = first;
+    while (cap < need)
+        cap *= 2;
+    return cap;
+}
+
+/* room for `need` commands / states / vertices; 0 = there is none */
+static int room_cmds(int need)
+{
+    int cap;
+    cmd *more;
+    if (need <= g_cap_cmds)
+        return 1;
+    cap = capacity_for(g_cap_cmds, need, FIRST_CMDS, LIMIT_CMDS);
+    more = cap ? (cmd *)realloc(g_cmds, sizeof *more * (size_t)cap) : NULL;
+    if (!more)
+        return 0;
+    g_cmds = more;
+    g_cap_cmds = cap;
+    return 1;
+}
+
+static int room_states(int need)
+{
+    int cap;
+    gfx_state *more;
+    if (need <= g_cap_states)
+        return 1;
+    cap = capacity_for(g_cap_states, need, FIRST_STATES, LIMIT_STATES);
+    more = cap ? (gfx_state *)realloc(g_states, sizeof *more * (size_t)cap) : NULL;
+    if (!more)
+        return 0;
+    g_states = more;
+    g_cap_states = cap;
+    return 1;
+}
+
+static int room_verts(int need)
+{
+    int cap;
+    gfx_vertex *v;
+    rec_prev *p;
+    if (need <= g_cap_verts)
+        return 1;
+    cap = capacity_for(g_cap_verts, need, FIRST_VERTS, LIMIT_VERTS);
+    if (!cap || !(v = (gfx_vertex *)realloc(g_verts, sizeof *v * (size_t)cap)))
+        return 0;
+    g_verts = v;
+    if (!(p = (rec_prev *)realloc(g_prevs, sizeof *p * (size_t)cap)))
+        return 0;
+    g_prevs = p;
+    g_cap_verts = cap;
+    return 1;
+}
+
 static cmd *add(int kind)
 {
-    if (g_ncmds >= MAX_CMDS) {
+    if (g_overflow || !room_cmds(g_ncmds + 1)) {
         g_overflow = 1;
         return NULL;
     }
@@ -99,13 +172,15 @@ static cmd *add(int kind)
     return &g_cmds[g_ncmds++];
 }
 
+/* The replay runs the recorded commands alone, so a state or texture that is already the last one
+ * recorded needs no command of its own (the game sets both before every draw). */
 void rec_state(const gfx_state *s)
 {
     cmd *c;
     gfx_set_state(s);
-    if (!g_on)
+    if (!g_on || (g_nstates && memcmp(&g_states[g_nstates - 1], s, sizeof *s) == 0))
         return;
-    if (g_nstates >= MAX_STATES || !(c = add(C_STATE))) {
+    if (!room_states(g_nstates + 1) || !(c = add(C_STATE))) {
         g_overflow = 1;
         return;
     }
@@ -117,8 +192,11 @@ void rec_texture(gfx_tex *t)
 {
     cmd *c;
     gfx_set_texture(t);
-    if (g_on && (c = add(C_TEX)))
-        c->u.tex = t;
+    if (!g_on || (g_has_tex && g_last_tex == t) || !(c = add(C_TEX)))
+        return;
+    c->u.tex = t;
+    g_last_tex = t;
+    g_has_tex = 1;
 }
 
 void rec_clear(const gfx_rect *rect, int color_too, uint32_t color, int depth_too, float depth)
@@ -142,10 +220,11 @@ void rec_draw(int prim, const gfx_vertex *v, const rec_prev *prev, int count)
     gfx_draw(prim, v, count);
     if (!g_on || count <= 0)
         return;
-    if (g_nverts + count > MAX_VERTS || !(c = add(C_DRAW))) {
+    if (!room_verts(g_nverts + count) || !(c = add(C_DRAW))) {
         g_overflow = 1;
         return;
     }
+    g_ndraws++;
     memcpy(&g_verts[g_nverts], v, sizeof *v * (size_t)count);
     if (prev)
         memcpy(&g_prevs[g_nverts], prev, sizeof *prev * (size_t)count);
@@ -159,9 +238,12 @@ void rec_draw(int prim, const gfx_vertex *v, const rec_prev *prev, int count)
 void rec_tex_destroy(gfx_tex *t)
 {
     /* a texture the recording still points at has to live until the replay */
-    if (g_on && g_ncmds && g_ndefer < MAX_DEFER) {
-        g_defer[g_ndefer++] = t;
-        return;
+    if (g_on && g_ncmds && !g_overflow) {
+        if (g_ndefer < MAX_DEFER) {
+            g_defer[g_ndefer++] = t;
+            return;
+        }
+        g_overflow = 1;   /* (then there is no replay to use it) */
     }
     gfx_tex_destroy(t);
 }
@@ -361,7 +443,8 @@ static void note_present(void)
 static void reset(void)
 {
     int i;
-    g_ncmds = g_nstates = g_nverts = 0;
+    g_ncmds = g_nstates = g_nverts = g_ndraws = 0;
+    g_has_tex = g_overflow = 0;
     for (i = 0; i < g_ndefer; i++)
         gfx_tex_destroy(g_defer[i]);
     g_ndefer = 0;
@@ -492,12 +575,30 @@ static void counted(double arg)
     fps_counter_present();
 }
 
+/* how big the frames being recorded get, in the log: each time a big one is a quarter bigger than
+ * the last one noted, and the first that can't be recorded whole */
+static void note_size(void)
+{
+    static int noted, overflow_logged;
+    if (g_ndraws >= BIG_FRAME && g_ndraws > noted + noted / 4) {
+        noted = g_ndraws;
+        log_printf("interp: a frame of %d draws recorded (%d commands, %d states, %d vertices)", g_ndraws, g_ncmds,
+                   g_nstates, g_nverts);
+    }
+    if (g_overflow && !overflow_logged) {
+        overflow_logged = 1;
+        log_printf("interp: a frame too big to record (%d commands, %d states, %d vertices): shown without "
+                   "in-between frames", g_ncmds, g_nstates, g_nverts);
+    }
+}
+
 void rec_present(int steps)
 {
-    static int overflow_logged;
     int s, mult, sub;
 
-    if (!g_on || !g_ncmds || steps < 2 || g_drain > 0) {
+    if (g_on)
+        note_size();
+    if (!g_on || !g_ncmds || steps < 2 || g_drain > 0 || g_overflow) {
         if (g_drain > 0 && g_on && g_ncmds && steps >= 2)
             g_drain--;
         gfx_present();
@@ -505,12 +606,6 @@ void rec_present(int steps)
         reset();
         return;
     }
-    if (g_overflow && !overflow_logged) {
-        overflow_logged = 1;
-        log_printf("interp: frame recording overflowed (%d commands, %d vertices), some draws not interpolated",
-                   g_ncmds, g_nverts);
-    }
-    g_overflow = 0;
     mult = rec_rate_hz() / 60;
     sub = steps * mult;
     if (sub > 255)
