@@ -10,7 +10,7 @@ music and voices always come from your copy. It does include a translation of th
 program code (see [How it works](#how-it-works)), which only runs with the files of your own
 copy.
 
-**Current version: 0.9.8 beta.** The 0.1 releases are kept on the
+**Current version: 0.9.9 beta.** The 0.1 releases are kept on the
 [`legacy-0.1`](../../tree/legacy-0.1) branch and are no longer maintained.
 
 ## Contents
@@ -127,6 +127,15 @@ copy.
   invisible, or wore scraps of other textures. The US version's stage file puts its texture in the
   wrong place; the app now corrects this as the game loads the file. Your game files are not
   changed.
+
+**0.9.9:**
+
+- **Shadows through the ground and over text** ([#19](../../issues/19)). Drop shadows showed
+  through hills, walls and steps, and could cover the dialogue boxes and the HUD. The ground and
+  the text now cover them.
+- **Flickering textures in heavy areas at 60 and 120 fps.** With HD character models, a long draw
+  distance and a wide screen, parts of the picture flickered away and back in the busiest places.
+  The in-between frames now include everything, however big the scene is.
 
 ## What's new in 0.8
 
