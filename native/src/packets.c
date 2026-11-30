@@ -28,6 +28,7 @@
 
 volatile const uint8_t *g_cur_pkt;
 volatile int g_cur_bucket = 7;
+volatile int g_cur_deferred;
 
 /* Mega Man's polygons. FUN_004ea960 draws him with FUN_004eaa29, which links his model's prebuilt
    polygon packets (they live in the model data, one copy per frame parity) into his own ordering
@@ -106,6 +107,7 @@ static unsigned g_recent_next;
 
 static void on_dispatch(regs_t *r)
 {
+    g_cur_deferred = 0;
     g_cur_pkt = (const uint8_t *)GUEST(GVAR(uint32_t, site_esp(r) + WALK_PKT_SLOT));
     g_recent_pkt[g_recent_next % RECENT] = (const void *)g_cur_pkt;
     g_recent_bucket[g_recent_next % RECENT] = (uint8_t)g_cur_bucket;
@@ -131,6 +133,7 @@ static void on_deferred_draw(regs_t *r)
     const void *pkt = (const void *)GUEST(r->eax);
     unsigned i;
     g_cur_pkt = (const uint8_t *)pkt;
+    g_cur_deferred = 1;
     g_cur_bucket = BUCKET_WORLD_DEFAULT;
     for (i = 1; i <= RECENT && i <= g_recent_next; i++)
         if (g_recent_pkt[(g_recent_next - i) % RECENT] == pkt) {
@@ -337,6 +340,7 @@ void packets_frame_start(void)
     }
     g_frame++;
     g_cur_bucket = 7;
+    g_cur_deferred = 0;
     g_cur_pkt = NULL;
 }
 

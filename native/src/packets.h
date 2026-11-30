@@ -8,6 +8,8 @@
  * bucket 7 first, down to 0. */
 extern volatile const uint8_t *g_cur_pkt;
 extern volatile int g_cur_bucket;
+/* 1 while the packet being drawn is one the game queued for after the walk (deferred.c) */
+extern volatile int g_cur_deferred;
 
 int packets_install(void);
 

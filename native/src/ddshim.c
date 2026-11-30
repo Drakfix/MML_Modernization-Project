@@ -29,6 +29,8 @@
 #include "interp.h"
 #include "frame_rec.h"
 #include "clipfix.h"
+#include "deferred.h"
+#include "game.h"
 #include "texreplace.h"
 #include "bglayer.h"
 #include "mml.h"
@@ -390,13 +392,16 @@ static void upload(surface *s)
     }
     gfx_tex_size(s->tex, &tw, &th);
     if (s->tex && (tw != up_w || th != up_h)) {
+        deferred_forget(s->tex);
         rec_tex_destroy(s->tex);   /* a recorded frame may still draw with it */
         s->tex = NULL;
     }
     if (!s->tex)
         s->tex = gfx_tex_create(up_w, up_h);
-    if (s->tex)
+    if (s->tex) {
+        deferred_flush_if_uses(s->tex);   /* (a kept draw wants what it held) */
         gfx_tex_upload(s->tex, rep, up_w, up_h);
+    }
     free(rgba);
     s->dirty = 0;
     if (s->used_frame == g_frame_no)
@@ -479,6 +484,7 @@ static ULONG surf_release_obj(surface *s)
     if (n == 0) {
         if (s->kind == K_PRIMARY && s->attached)
             surf_release_obj(s->attached);
+        deferred_forget(s->tex);
         rec_tex_destroy(s->tex);
         if (s->prev)
             s->prev->next = s->next;
@@ -654,6 +660,7 @@ static HRESULT WINAPI s_blt(void **i, LPRECT dr, void **srci, LPRECT sr, DWORD f
             /* 16-bit 565 fill colour to 0xRRGGBB */
             uint32_t rgb = ((c >> 11 & 0x1F) * 255 / 31) << 16 | ((c >> 5 & 0x3F) * 255 / 63) << 8 | (c & 0x1F) * 255 / 31;
             ensure_gfx(s->dd);
+            deferred_end();
             rec_clear(to_gfx_rect(dr, &gr), 1, rgb, 0, 1.0f);
         } else if (s->mem) {
             int x, y, bpp = s->pf.dwRGBBitCount / 8;
@@ -668,6 +675,7 @@ static HRESULT WINAPI s_blt(void **i, LPRECT dr, void **srci, LPRECT sr, DWORD f
     }
     if (flags & DDBLT_DEPTHFILL) {
         ensure_gfx(s->dd);
+        deferred_end();
         rec_clear(to_gfx_rect(dr, &gr), 0, 0, 1, 1.0f);
         return DD_OK;
     }
@@ -676,6 +684,7 @@ static HRESULT WINAPI s_blt(void **i, LPRECT dr, void **srci, LPRECT sr, DWORD f
          * last one without clearing it, so it must reach the screen. No
          * in-between frame: its target doesn't hold the picture being dimmed */
         ensure_gfx(s->dd);
+        deferred_end();
         if (mml_transition_blt_present())   /* (a fast transition shows every n-th dimming step) */
             rec_present(1);
         return DD_OK;
@@ -704,6 +713,7 @@ static HRESULT WINAPI s_flip(void **i, void **target, DWORD flags)
     surface *s = FROM(surface, vt4, i);
     (void)target; (void)flags;
     ensure_gfx(s->dd);
+    deferred_end();
     mml_transition_flip_present();
     /* with interpolation: in-between frame(s) first, the game's frame half a tick later */
     rec_present(GVAR(uint8_t, G_FRAME_STEP_ADDR));
@@ -892,6 +902,7 @@ static HRESULT WINAPI vp_clear(void **i, DWORD n, LPD3DRECT rects, DWORD flags)
 {
     viewport *v = FROM(viewport, vt, i);
     (void)n; (void)rects;
+    deferred_end();
     rec_clear(NULL, (flags & D3DCLEAR_TARGET) != 0, bg_color(v), (flags & D3DCLEAR_ZBUFFER) != 0, 1.0f);
     return D3D_OK;
 }
@@ -899,6 +910,7 @@ static HRESULT WINAPI vp_clear(void **i, DWORD n, LPD3DRECT rects, DWORD flags)
 static HRESULT WINAPI vp_clear2(void **i, DWORD n, LPD3DRECT rects, DWORD flags, D3DCOLOR color, D3DVALUE z, DWORD st)
 {
     (void)i; (void)n; (void)rects; (void)st;
+    deferred_end();
     rec_clear(NULL, (flags & D3DCLEAR_TARGET) != 0, color & 0xFFFFFF, (flags & D3DCLEAR_ZBUFFER) != 0, z);
     return D3D_OK;
 }
@@ -934,6 +946,18 @@ static HRESULT WINAPI dev_qi(void **i, REFIID r, void **o) { (void)r; put_iface(
 static ULONG WINAPI dev_addref(void **i) { return add_ref(&FROM(device, vt, i)->ref); }
 static ULONG WINAPI dev_release(void **i) { LONG n = InterlockedDecrement(&FROM(device, vt, i)->ref); return (ULONG)(n < 0 ? 0 : n); }
 static HRESULT WINAPI dev_ok1(void **i) { (void)i; return D3D_OK; }
+
+/* (the game also ends a scene in the middle of its walk, to make a texture: packets are still
+   queued then, and the kept layers wait) */
+static HRESULT WINAPI dev_end_scene(void **i)
+{
+    (void)i;
+    if (!GVAR(uint32_t, G_DEFERRED_COUNT)) {
+        g_cur_deferred = 0;
+        deferred_flush();
+    }
+    return D3D_OK;
+}
 static HRESULT WINAPI dev_ok2(void **i, void *a) { (void)i; (void)a; return D3D_OK; }
 
 static HRESULT WINAPI dev_add_vp(void **i, void **vp) { (void)i; if (vp) add_ref(&FROM(viewport, vt, vp)->ref); return D3D_OK; }
@@ -1539,11 +1563,49 @@ static const rec_prev *background_prevs(const gfx_vertex *v, DWORD n, gfx_tex *t
     return out;
 }
 
+/* a draw of the world's ground: opaque world geometry the game draws with ZFUNC ALWAYS, which
+   leaves no depth behind (world vertices have rhw = 0.1 / z exactly, which keeps 2D overlays out) */
+static int is_ground(const device *d, const gfx_vertex *v, DWORD n)
+{
+    DWORD k;
+    if (g_cur_bucket != 4 || g_cur_deferred || !g_cur_pkt || (g_cur_pkt[7] & 2) ||
+        !d->rs[D3DRENDERSTATE_ZENABLE] || d->rs[D3DRENDERSTATE_ZFUNC] != D3DCMP_ALWAYS)
+        return 0;
+    for (k = 0; k < n; k++) {
+        float r = v[k].rhw * v[k].z;
+        if (!(v[k].z > 0.0f) || r < 0.0999f || r > 0.1001f)
+            return 0;
+    }
+    return n != 0;
+}
+
+/* a finished draw to the recorder, with the packets the game queued for after its walk put back in
+   their place (deferred.c). ground: is_ground of the game's own vertices */
+static void emit(const device *d, const gfx_state *s, int ground, int pt, const gfx_vertex *v, const rec_prev *prev,
+                 int n)
+{
+    gfx_tex *tex = d->tex ? d->tex->tex : NULL;
+    if (g_cur_deferred) {
+        if (g_cur_bucket == 4)
+            deferred_occlude(v, n);
+        else
+            deferred_flush();   /* (a queued packet of the layers keeps the game's order) */
+        rec_texture(tex);
+        rec_state(s);
+    } else if (g_cur_bucket <= 3 && GVAR(uint32_t, G_DEFERRED_COUNT)) {
+        if (deferred_hold(s, tex, pt, v, prev, n))
+            return;
+    } else if (ground)
+        deferred_ground(s, tex, pt, v, prev, n);
+    rec_draw(pt, v, prev, n);
+}
+
 static HRESULT WINAPI dev_draw_prim(void **i, D3DPRIMITIVETYPE pt, DWORD fvf, LPVOID verts, DWORD n, DWORD flags)
 {
     device *d = FROM(device, vt, i);
     const rec_prev *prevs = NULL;
     int layer_tile = 0, fvf_ok_for_layers = fvf == (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_SPECULAR | D3DFVF_TEX1);
+    int ground;
     gfx_state s;
     static volatile LONG warned;
     (void)flags;
@@ -1646,6 +1708,7 @@ static HRESULT WINAPI dev_draw_prim(void **i, D3DPRIMITIVETYPE pt, DWORD fvf, LP
         }
     }
     rec_state(&s);
+    ground = is_ground(d, (const gfx_vertex *)(g_display_raw_verts ? g_display_raw_verts : verts), n);
     if (g_fog_debug)
         fog_debug(&s, (const gfx_vertex *)verts, n);
     if (g_smooth_bg && g_cur_pkt && n <= 8 && fvf_ok_for_layers) {
@@ -1724,7 +1787,7 @@ static HRESULT WINAPI dev_draw_prim(void **i, D3DPRIMITIVETYPE pt, DWORD fvf, LP
         if (k < n) {   /* only rebuild draws that actually contain a clamped vertex */
             DWORD m = filter_clamped((int)pt, (const gfx_vertex *)verts, n, tmp, 3 * 2048);
             if (m)
-                rec_draw(GFX_TRILIST, tmp, NULL, (int)m);
+                emit(d, &s, ground, GFX_TRILIST, tmp, NULL, (int)m);
             return D3D_OK;
         }
     }
@@ -1746,7 +1809,7 @@ static HRESULT WINAPI dev_draw_prim(void **i, D3DPRIMITIVETYPE pt, DWORD fvf, LP
     }
     if (g_probe_armed)
         probe(d, (int)pt, (const gfx_vertex *)verts, n);
-    rec_draw((int)pt, (const gfx_vertex *)verts, prevs, (int)n);
+    emit(d, &s, ground, (int)pt, (const gfx_vertex *)verts, prevs, (int)n);
     return D3D_OK;
 }
 
@@ -2154,7 +2217,7 @@ static void build_vtables(void)
     /* IDirect3DDevice3 */
     SET(vt_dev3, 0, dev_qi); SET(vt_dev3, 1, dev_addref); SET(vt_dev3, 2, dev_release);
     SET(vt_dev3, 3, dev_get_caps); SET(vt_dev3, 5, dev_add_vp); SET(vt_dev3, 6, dev_ok2);
-    SET(vt_dev3, 8, dev_enum_tex_formats); SET(vt_dev3, 9, dev_ok1); SET(vt_dev3, 10, dev_ok1);
+    SET(vt_dev3, 8, dev_enum_tex_formats); SET(vt_dev3, 9, dev_ok1); SET(vt_dev3, 10, dev_end_scene);
     SET(vt_dev3, 11, dev_get_d3d); SET(vt_dev3, 12, dev_set_vp); SET(vt_dev3, 13, dev_get_vp);
     SET(vt_dev3, 21, dev_get_rs); SET(vt_dev3, 22, dev_set_rs); SET(vt_dev3, 28, dev_draw_prim);
     SET(vt_dev3, 37, dev_get_texture); SET(vt_dev3, 38, dev_set_texture); SET(vt_dev3, 39, dev_get_tss);
