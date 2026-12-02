@@ -403,6 +403,15 @@ void *input_sdl_proc(const char *name)
 static void on_poll_done(regs_t *r)
 {
     (void)r;
+    /* Start + Select held together is the game's soft reset (0x4A0310: held & 9 == 9, straight
+       back to the title). The keyboard's defaults put them on Enter and Shift, so Shift + Enter
+       threw players out of the game (issue #23); a pad's Back + Start did the same. Select is let
+       go when Start is down: the game menu has its own way back to the start menu. */
+    {
+        uint16_t *pad = (uint16_t *)GUEST(GVAR(uint32_t, G_PAD_BUF_PTR) + 2);   /* active low */
+        if ((*pad & 0x0009) == 0)
+            *pad |= 0x0001;
+    }
     if (g_kb_muted) {
         GVAR(uint8_t, G_KB_BINDINGS) = g_kb_saved;
         g_kb_muted = 0;
