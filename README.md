@@ -10,7 +10,7 @@ music and voices always come from your copy. It does include a translation of th
 program code (see [How it works](#how-it-works)), which only runs with the files of your own
 copy.
 
-**Current version: 0.9.9 beta.** The 0.1 releases are kept on the
+**Current version: 0.9.10 beta.** The 0.1 releases are kept on the
 [`legacy-0.1`](../../tree/legacy-0.1) branch and are no longer maintained.
 
 ## Contents
@@ -136,6 +136,15 @@ copy.
 - **Flickering textures in heavy areas at 60 and 120 fps.** With HD character models, a long draw
   distance and a wide screen, parts of the picture flickered away and back in the busiest places.
   The in-between frames now include everything, however big the scene is.
+
+**0.9.10:**
+
+- **Gadget van** ([#22](../../issues/22)). Roll's hair no longer fades out where the pillar crosses it, and the
+  dark slabs at the sides of the room that widescreen showed are gone. The rest of the room is unchanged.
+- **Jet Skates speed.** New setting **Jet Skates speed**: **Original** is the skates' top speed in the 1997 game,
+  **Fast** (the default) is 30% above it. It is in the Controls settings of both menus.
+- **No restart on Start+Select** ([#23](../../issues/23)). Pressing Start and Select together no longer resets the game, as with
+  Shift and Enter on the keyboard.
 
 ## What's new in 0.8
 
