@@ -126,6 +126,9 @@ typedef struct {
     int def;
 } item;
 
+/* [controls] skates_speed: the Jet Skates' top speed at full tilt, % of the original's */
+static const choice CH_SKATES[] = { { "Original", "controls.skates_speed=100" },
+                                    { "Fast", "controls.skates_speed=130" } };
 /* [controls] button_prompts: how our screens name the controller's buttons (padprompt.h; Auto also
    knows a DualShock 3: ps3, the PS4's look with SELECT / START) */
 static const choice CH_PROMPTS[] = { { "Auto", "controls.button_prompts=auto" }, { "Xbox", "controls.button_prompts=xbox" },
@@ -180,6 +183,8 @@ static const item g_game_items[] = {
     { 2, IT_INVERT_Y, "Invert camera Y", "Flips up and down on the camera stick and the mouse." },
     { 2, IT_MOUSE, "Mouse & keyboard", "Mouse look speed. Off turns the mouse and keyboard controls off." },
     { 2, IT_CHOICE, "Button prompts", PROMPTS_HELP, CH_PROMPTS, (int)(sizeof CH_PROMPTS / sizeof CH_PROMPTS[0]) },
+    { 2, IT_CHOICE, "Jet Skates speed", "Original is the skates' top speed in the 1997 game. Fast is 30% above it.",
+      CH_SKATES, (int)(sizeof CH_SKATES / sizeof CH_SKATES[0]), 0, NULL, 1 },
     { 2, IT_CHOICE, "Touch controls", "On-screen controls. Auto shows them only while no controller is connected.",
       CH_TOUCH, (int)(sizeof CH_TOUCH / sizeof CH_TOUCH[0]), PL_ANDROID },
     { 2, IT_TOUCH_OPACITY, "Touch opacity", "How see-through the touch controls are. A pressed button shows "
@@ -452,6 +457,9 @@ static const item g_start_items[] = {
       NCH(CH_TILT) },
     { PG_CONTROLS, IT_CHOICE, "Dodge roll speed", "Original is the 1997 cartwheel. Fast and Snappy cover the "
       "distance sooner, with a faster animation.", CH_ROLL, NCH(CH_ROLL), 0, NULL, 1 },
+    { PG_CONTROLS, IT_CHOICE, "Jet Skates speed", "Original is the skates' top speed in the 1997 game. Fast is 30% "
+      "above it at a full push of the stick; a lighter push skates slower in both.", CH_SKATES, NCH(CH_SKATES), 0,
+      NULL, 1 },
     { PG_CONTROLS, IT_SECTION, "Mouse and keyboard", NULL, NULL, 0, WL },
     { PG_CONTROLS, IT_MOUSE, "Mouse sensitivity", "Mouse look speed for the camera, relative to the default. Off "
       "turns the mouse and keyboard controls off entirely.", NULL, 0, WL },
@@ -805,6 +813,9 @@ static void choice_write(const item *it, int c)
     difficulty_load(M.ini);    /* (all difficulties: the title menu follows at once) */
     terrain_draw_distance_load(M.ini);   /* (draw distance: from the next frame) */
     touch_load(M.ini);                   /* (touch controls: shown or hidden at once) */
+    controls_skates(GetPrivateProfileIntA("controls", "skates_speed", 130, M.ini),   /* (skates speed: at once) */
+                    GetPrivateProfileIntA("controls", "skates_min", -1, M.ini),
+                    GetPrivateProfileIntA("controls", "skates_toggle", 0, M.ini));
 }
 
 static int item_index(const item *it)

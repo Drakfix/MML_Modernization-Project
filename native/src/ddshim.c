@@ -1701,13 +1701,15 @@ static HRESULT WINAPI dev_draw_prim(void **i, D3DPRIMITIVETYPE pt, DWORD fvf, LP
         }
     }
     prepare_texture(d);
-    if (d->tex && n == 4) {
+    if (d->tex && n >= 3 && n <= 16) {
         /* The Gadget van, Roll's room (issue #22). The game draws the pillar's right edge at half
            alpha across the whole strip: over Roll's hair it reads as the hair fading. Drawn opaque
-           the pillar is whole and the hair goes behind it, as on the PS1. And the open door's slab
-           at the left, which the wider view shows as a dark band with a cut-off top, is left out. */
+           the pillar is whole and the hair goes behind it, as on the PS1. And the wall slabs at the
+           room's sides (the nearest draws of the wall page, with the depth test and writing depth),
+           which widescreen shows as dark bands, are left out. The door frame the closer shots show
+           is kept: leaving it out opens a hole onto the empty background. */
         const gfx_vertex *q = (const gfx_vertex *)verts;
-        if (d->tex->sig == 0xD0D2F59Eu && (q[0].diffuse >> 24) == 0x80) {
+        if (d->tex->sig == 0xD0D2F59Eu && n == 4 && (q[0].diffuse >> 24) == 0x80) {
             static gfx_vertex pv[4];
             DWORD k;
             for (k = 0; k < 4; k++) {
@@ -1715,17 +1717,8 @@ static HRESULT WINAPI dev_draw_prim(void **i, D3DPRIMITIVETYPE pt, DWORD fvf, LP
                 pv[k].diffuse |= 0xFF000000u;
             }
             verts = pv;
-        } else if (d->tex->sig == 0x1B8E3431u && q[0].z < 0.01f && s.z_write && s.z_func == D3DCMP_LESSEQUAL) {
-            float x0 = q[0].x, x1 = q[0].x, y0 = q[0].y, y1 = q[0].y;
-            DWORD k;
-            for (k = 1; k < 4; k++) {
-                if (q[k].x < x0) x0 = q[k].x;
-                if (q[k].x > x1) x1 = q[k].x;
-                if (q[k].y < y0) y0 = q[k].y;
-                if (q[k].y > y1) y1 = q[k].y;
-            }
-            if (x1 - x0 < 150.0f && y1 - y0 > 800.0f && x1 < 260.0f)
-                return 0;
+        } else if (d->tex->sig == 0x1B8E3431u && s.z_write && s.z_func == D3DCMP_LESSEQUAL && q[0].z < 0.01f) {
+            return 0;
         }
     }
     /* the 3D world's depth counts for effects (not 2D overlays drawn in its buckets) */
