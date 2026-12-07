@@ -31,7 +31,8 @@
 #include "recomp.h"
 
 #define G_FN_NEAR_CLIP GA(0x4F04FBu)   /* watcall: EAX SVECTOR* verts, EDX u8[2]* uvs, EBX out records,
-                                    * ECX unused here, [esp+4] count (3 or 4); ret 4; returns count out */
+                                    * ECX int* facing value or NULL, [esp+4] count (3 or 4); ret 4;
+                                    * returns count out */
 #define G_GTE_ROT      0x77EAF8u   /* float[9] row-major */
 #define G_GTE_TRANS    0x77EB1Cu   /* s32[3] */
 #define G_GTE_NEAR     0x77EBC0u   /* float: the clipper's near distance */
@@ -57,7 +58,7 @@ static unsigned g_fixed, g_applied;
 static uintptr_t g_tramp;
 #endif
 static int g_installed;
-static uint32_t g_a_verts, g_a_uvs, g_a_out, g_a_count, g_a_site;
+static uint32_t g_a_verts, g_a_uvs, g_a_out, g_a_count, g_a_site, g_a_facing;
 static int g_report;
 
 static uint64_t key_of(float x, float y)
@@ -93,6 +94,27 @@ static void camera_space(const int16_t *sv, float out[3])
     out[2] = x * m[6] + y * m[7] + z * m[8] + (float)t[2];
 }
 
+/* The clipper's facing value (> 0: towards the camera) is the cross product of its first, second and
+ * last output points, stored as a 32-bit integer. With the near plane at H / 32 (RE-notes 3.35) a
+ * large polygon cut next to the camera reaches screen coordinates in the tens of thousands, the
+ * product passes 2^31, and the conversion gives INT_MIN whatever its sign: "facing away", so the
+ * polygon was dropped. In the mayor's office those are the hidden polygons each floor half's carpet
+ * tiles hang on, so whole halves of the floor went black in low cutscene shots (issue #25). Only
+ * values that don't fit are rewritten, to the largest integer of the right sign. */
+static void facing_post(int produced)
+{
+    const clip_rec *out = (const clip_rec *)GUEST(g_a_out);
+    double v;
+    if (!g_a_facing || produced < 3 || produced > 8)
+        return;
+    v = (double)(out[produced - 1].y - out[0].y) * (double)(out[1].x - out[0].x)
+        - (double)(out[produced - 1].x - out[0].x) * (double)(out[1].y - out[0].y);
+    if (v >= 2147483647.0)
+        GVAR(int32_t, g_a_facing) = 0x7FFFFFFF;
+    else if (v <= -2147483647.0)
+        GVAR(int32_t, g_a_facing) = -0x7FFFFFFF;
+}
+
 /* the clipper's walk again, without the rounding; called right after it */
 static void __cdecl clip_post(int produced)
 {
@@ -105,6 +127,9 @@ static void __cdecl clip_post(int produced)
     int n = (int)g_a_count, i, k = 0;
 
     if ((n != 3 && n != 4) || produced <= 0 || produced > 8)
+        return;
+    facing_post(produced);
+    if (!g_installed)   /* [debug] clip_uv=0 */
         return;
     order = n == 4 ? quad_order : tri_order;
     for (i = 0; i < n; i++)
@@ -154,6 +179,7 @@ static __declspec(naked) void clip_detour(void)
     __asm {
         mov g_a_verts, eax
         mov g_a_uvs, edx
+        mov g_a_facing, ecx
         push ecx
         push dword ptr [esp + 4]              ; our caller: which drawer this is
         call recomp_return_address            ; (the game's own when recompiled code called us)
@@ -181,6 +207,7 @@ static __declspec(naked) void clip_detour(void)
 static void clip_pre_c(const uint32_t regs[8])
 {
     g_a_verts = regs[0];
+    g_a_facing = regs[1];
     g_a_uvs = regs[2];
     g_a_out = regs[3];
     g_a_site = GVAR(uint32_t, regs[4]);                      /* our caller: which drawer this is */
@@ -192,7 +219,7 @@ static void clip_post_c(uint32_t eax)
     clip_post((int)eax);
 }
 
-int clipfix_install(void)
+int clipfix_install(int uv)
 {
     static const uint8_t prologue[8] = { 0x56, 0x57, 0x55, 0x89, 0xE5, 0x83, 0xEC, 0x74 };
     uint8_t jmp[5] = { 0xE9 };
@@ -221,7 +248,7 @@ int clipfix_install(void)
     memcpy(jmp + 1, &rel, 4);
     mem_write(G_FN_NEAR_CLIP, jmp, sizeof jmp);
     recomp_register_wrap(routine, G_FN_NEAR_CLIP, clip_pre_c, clip_post_c);
-    g_installed = 1;
+    g_installed = uv;
     log_printf("clipfix: exact texture coordinates where the near plane cuts models");
     return 1;
 }

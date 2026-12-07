@@ -923,8 +923,8 @@ void mml_init(void)
     }
     texreplace_init(g_home, GetPrivateProfileIntA("textures", "replace", 1, g_ini),
                     GetPrivateProfileIntA("textures", "dump", 0, g_ini));
-    if (GetPrivateProfileIntA("debug", "clip_uv", 1, g_ini))
-        clipfix_install();
+    /* (the facing fix there is always on; [debug] clip_uv=0 only drops the exact coordinates) */
+    clipfix_install(GetPrivateProfileIntA("debug", "clip_uv", 1, g_ini));
     /* [debug] close_actors=0 restores the patched game's cull of actors whose origin is very close
      * to the camera (the PS1 draws them; actorcull.c) */
     if (GetPrivateProfileIntA("debug", "close_actors", 1, g_ini))
