@@ -423,7 +423,7 @@ static const item g_start_items[] = {
       "stick, lock-on targeting and dodge rolls in any direction. Original (1997): the game's own tank-style "
       "controls and camera.", CH_CONTROLS, NCH(CH_CONTROLS) },
     { PG_CONTROLS, IT_CHOICE, "Modern controls on launch", "Whether the game starts with the modern controls "
-      "active. In game, " PT_L3 " or " PT_R3 " (F5 on the keyboard) switches them on and off.", CH_ORBIT, NCH(CH_ORBIT), 0, NULL,
+      "active. In game, " PT_L3 " (F5 on the keyboard) switches them on and off.", CH_ORBIT, NCH(CH_ORBIT), 0, NULL,
       1 },
     { PG_CONTROLS, IT_CHOICE, "Input API", "SDL3 reads Xbox, PlayStation, Switch and most other controllers, with "
       "the right button layouts. DirectInput (legacy) goes through the Xidi wrapper: use it only if SDL3 doesn't "
