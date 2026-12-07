@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "frame_rec.h"
+#include "capture.h"
 #include "fps_counter.h"
 #include "log.h"
 
@@ -178,6 +179,7 @@ void rec_state(const gfx_state *s)
 {
     cmd *c;
     gfx_set_state(s);
+    capture_state(s);
     if (!g_on || (g_nstates && memcmp(&g_states[g_nstates - 1], s, sizeof *s) == 0))
         return;
     if (!room_states(g_nstates + 1) || !(c = add(C_STATE))) {
@@ -192,6 +194,7 @@ void rec_texture(gfx_tex *t)
 {
     cmd *c;
     gfx_set_texture(t);
+    capture_texture(t);
     if (!g_on || (g_has_tex && g_last_tex == t) || !(c = add(C_TEX)))
         return;
     c->u.tex = t;
@@ -203,6 +206,7 @@ void rec_clear(const gfx_rect *rect, int color_too, uint32_t color, int depth_to
 {
     cmd *c;
     gfx_clear(rect, color_too, color, depth_too, depth);
+    capture_clear(rect, color_too, color, depth_too, depth);
     if (!g_on || !(c = add(C_CLEAR)))
         return;
     c->u.clear.has_rect = rect != NULL;
@@ -218,6 +222,7 @@ void rec_draw(int prim, const gfx_vertex *v, const rec_prev *prev, int count)
 {
     cmd *c;
     gfx_draw(prim, v, count);
+    capture_draw(prim, v, count);
     if (!g_on || count <= 0)
         return;
     if (!room_verts(g_nverts + count) || !(c = add(C_DRAW))) {

@@ -39,6 +39,10 @@
 #define G_FN_OBJ_FROM_ID     GA(0x4E1877u)   /* object* FUN_004E1877(EAX = id) */
 #define G_VOLUMES            0x750DACu
 #define G_VOLUME_COUNT       0x77E94Cu
+#define G_VOLUME_ATTACKS     0x7510ACu   /* u32 per hit volume, see debug_damage */
+#define G_SHOTS              0x6DC7FCu   /* the shot pool: 16 objects of 0x11C */
+#define G_BUSTER_STATS       0x5F8960u   /* u8 attack, energy, range, rapid (player +0x5FC) */
+#define ONE_HIT_DAMAGE       0x4000u     /* far above any health, and one more still fits 16 bits */
 #define G_PLAYER_SIDE_MASK   GA(0x5505E2u)
 #define G_CAM_POS            0x77E9E8u   /* s32 x, y, z: where cam_apply_angles put the camera */
 #define G_CAM_PITCH_ANGLE    0x77EA08u
@@ -197,10 +201,58 @@ static int next_to(int cur, int dir)
     return best;
 }
 
+/* [debug] one_hit / no_damage, to get through fights quickly while testing what follows them.
+ * Every hit volume has an attack word beside it (G_VOLUME_ATTACKS: low 16 bits = the damage it
+ * deals); the hit checks that read it run right after this hook. Mega Man's attacks are the
+ * volumes of side class 2 and any owned by him or by one of his shots. */
+static int g_one_hit, g_no_damage, g_max_buster;
+
+void lockon_debug_damage(int one_hit, int no_damage, int max_buster)
+{
+    g_max_buster = max_buster;
+    g_one_hit = one_hit;
+    g_no_damage = no_damage;
+    if (one_hit || no_damage || max_buster)
+        log_printf("debug: one_hit=%d no_damage=%d max_buster=%d", one_hit, no_damage, max_buster);
+}
+
+/* [debug] max_buster: the buster's four stats (attack, energy, range, rapid; the game adds them up
+ * from the equipped parts, 0x4E41A2, and caps each at 7) held at the cap. */
+static void debug_buster(void)
+{
+    int i;
+    if (!g_max_buster)
+        return;
+    for (i = 0; i < 4; i++)
+        GVAR(uint8_t, G_BUSTER_STATS + i) = 7;
+}
+
+static void debug_damage(void)
+{
+    uint32_t n = GVAR(uint32_t, G_VOLUME_COUNT), i;
+    if ((!g_one_hit && !g_no_damage) || n > 64)
+        return;
+    for (i = 0; i < n; i++) {
+        const uint8_t *e = (const uint8_t *)GUEST(G_VOLUMES + 12 * i);
+        uint32_t rec = *(const uint32_t *)(e + 8) & 0x7fffff;
+        int cls = *(const uint16_t *)(e + 6) >> 13;
+        int mine = cls == 2 || (rec >= G_PLAYER && rec < G_PLAYER + 0x400)
+                   || (rec >= G_SHOTS && rec < G_SHOTS + 16 * 0x11C);
+        uint32_t atk = GVAR(uint32_t, G_VOLUME_ATTACKS + 4 * i);
+        if (mine && g_one_hit && (atk & 0xffff))
+            atk = (atk & 0xffff0000u) | ONE_HIT_DAMAGE;
+        else if (!mine && g_no_damage)
+            atk &= 0xffff0000u;
+        GVAR(uint32_t, G_VOLUME_ATTACKS + 4 * i) = atk;
+    }
+}
+
 static void on_target_store(regs_t *r)
 {
     int k = -1, sw;
     homing_frame();   /* (the shots this frame were just spawned) */
+    debug_buster();
+    debug_damage();
     collect();   /* every frame: camera aim's view ray hits these too (lockon_volumes) */
     g_nvol = g_ncand;
     for (k = 0; k < g_ncand; k++) {

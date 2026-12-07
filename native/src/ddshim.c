@@ -33,6 +33,7 @@
 #include "game.h"
 #include "texreplace.h"
 #include "bglayer.h"
+#include "capture.h"
 #include "mml.h"
 #include "gfx.h"
 #include "guest.h"
@@ -399,6 +400,7 @@ static void upload(surface *s)
     gfx_tex_size(s->tex, &tw, &th);
     if (s->tex && (tw != up_w || th != up_h)) {
         deferred_forget(s->tex);
+        capture_forget(s->tex);
         rec_tex_destroy(s->tex);   /* a recorded frame may still draw with it */
         s->tex = NULL;
     }
@@ -407,6 +409,7 @@ static void upload(surface *s)
     if (s->tex) {
         deferred_flush_if_uses(s->tex);   /* (a kept draw wants what it held) */
         gfx_tex_upload(s->tex, rep, up_w, up_h);
+        capture_upload(s->tex, rep, up_w, up_h);
     }
     free(rgba);
     s->dirty = 0;
@@ -491,6 +494,7 @@ static ULONG surf_release_obj(surface *s)
         if (s->kind == K_PRIMARY && s->attached)
             surf_release_obj(s->attached);
         deferred_forget(s->tex);
+        capture_forget(s->tex);
         rec_tex_destroy(s->tex);
         if (s->prev)
             s->prev->next = s->next;
@@ -691,6 +695,7 @@ static HRESULT WINAPI s_blt(void **i, LPRECT dr, void **srci, LPRECT sr, DWORD f
          * in-between frame: its target doesn't hold the picture being dimmed */
         ensure_gfx(s->dd);
         deferred_end();
+        capture_frame_end();
         if (mml_transition_blt_present())   /* (a fast transition shows every n-th dimming step) */
             rec_present(1);
         return DD_OK;
@@ -720,6 +725,7 @@ static HRESULT WINAPI s_flip(void **i, void **target, DWORD flags)
     (void)target; (void)flags;
     ensure_gfx(s->dd);
     deferred_end();
+    capture_frame_end();
     mml_transition_flip_present();
     /* with interpolation: in-between frame(s) first, the game's frame half a tick later */
     rec_present(GVAR(uint8_t, G_FRAME_STEP_ADDR));

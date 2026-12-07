@@ -54,6 +54,7 @@
 #include "gte_capture.h"
 #include "frame_rec.h"
 #include "bglayer.h"
+#include "capture.h"
 #include "watch.h"
 #include "voice.h"
 #include "names.h"
@@ -808,6 +809,9 @@ void mml_init(void)
     ini_string("controls", "mode", "modern", controls, sizeof controls);
     controls_install(_stricmp(controls, "vanilla") != 0, intro_plays);
     lockon_install();
+    lockon_debug_damage(GetPrivateProfileIntA("debug", "one_hit", 0, g_ini),
+                        GetPrivateProfileIntA("debug", "no_damage", 0, g_ini),
+                        GetPrivateProfileIntA("debug", "max_buster", 0, g_ini));
     {
         char c[16];
         ini_string("controls", "reticle_color", "", c, sizeof c);
@@ -921,6 +925,7 @@ void mml_init(void)
                 lod_no_subdiv();
         }
     }
+    capture_install(g_game_dir, GetPrivateProfileIntA("debug", "capture", 0, g_ini));
     texreplace_init(g_home, GetPrivateProfileIntA("textures", "replace", 1, g_ini),
                     GetPrivateProfileIntA("textures", "dump", 0, g_ini));
     /* (the facing fix there is always on; [debug] clip_uv=0 only drops the exact coordinates) */

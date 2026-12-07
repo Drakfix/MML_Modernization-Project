@@ -9,6 +9,8 @@ int lockon_had(void);                /* a lock happened during the current hold 
 void lockon_pos(int *x, int *y, int *z);
 void lockon_frame(void);             /* once per frame before the walker: draws the reticle */
 int lockon_owns(const void *pkt);    /* reticle packets */
+/* [debug] one_hit, no_damage, max_buster */
+void lockon_debug_damage(int one_hit, int no_damage, int max_buster);
 void lockon_test_reticle(int on);    /* dev: draw the reticle on Mega Man ([debug] lock_test) */
 unsigned lockon_alpha(void);         /* reticle opacity the renderer applies (0..255) */
 void lockon_set_color(unsigned rgb);  /* 0xRRGGBB */
