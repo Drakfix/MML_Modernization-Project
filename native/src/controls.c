@@ -2453,6 +2453,33 @@ static void on_pre_handler(regs_t *r)
     ws_hide();
 }
 
+/* Issue #24. State 5 turns Mega Man back to forward after a sideways or backward run (back pressed
+ * during it): its handler adds a fixed step to the facing and to the body turn +0x116 every update and
+ * only ends when +0x116 is exactly 0. Stock it is 0x400, 0x800 or 0xC00 there; in a face hold we turn
+ * the body by any angle (on_apply_velocity), the steps then went past 0 forever and he stood there
+ * ignoring every button but the roll (and a jump or a hit). Before the handler, a turn that would not
+ * end is put on the step's grid: +0x116 and the facing move together, so the body stays where it is. */
+static void turn_back_fix(void)
+{
+    int sub = P8(PL_SUBSTATE), dir = P8(PL_RUN_DIR), step, mv, left, n;
+    if (P8(PL_STATE) != 5 || sub > 1)
+        return;
+    /* sub 0 picks the step (+0x10E) from the run's direction; a forward run keeps what is there */
+    step = sub == 0 && dir == 1 ? -0x80 : sub == 0 && dir == 2 ? 0x100 : sub == 0 && dir == 3 ? 0x80 : S16(0x10E);
+    mv = signed12(S16(PL_MOVE_ANGLE) & 0xfff);
+    if (step != 0x80 && step != -0x80 && step != 0x100 && step != -0x100)
+        S16(0x10E) = (int16_t)(step = mv > 0 ? -0x80 : 0x80);
+    left = (step > 0 ? -mv : mv) & 0xfff;
+    if (left && left <= 0x800 && left % abs(step) == 0)
+        return;
+    n = iround((double)-mv / step);
+    if (n < 1)
+        n = 1;
+    write_facing((int)((RD32(G_PLAYER_FACING) >> 16) & 0xfff) - n * step - mv);
+    S16(PL_MOVE_ANGLE) = (int16_t)(-n * step);
+    log_printf("controls: turn back after a run: body angle %d would not end, now %d (step %d)", mv, -n * step, step);
+}
+
 /* between the two calls: the walk's state handler is the only one that must not see the shot */
 static void on_state_handler(regs_t *r)
 {
@@ -2460,6 +2487,7 @@ static void on_state_handler(regs_t *r)
     ws_in_state = 1;
     if (ws_hidden && P8(PL_STATE) != 1)
         ws_show();
+    turn_back_fix();
 }
 
 /* backpedal=jog: past a light tilt the backpedal plays the run (anim 1, a 16-pose loop) backward,
