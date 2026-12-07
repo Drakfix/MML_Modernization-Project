@@ -156,14 +156,15 @@ static void classify(void)
 }
 
 /* the first lock: the nearest enemy that's well inside the view (one behind
- * Mega Man or peeking in at a corner isn't what you meant); none = free aim */
-static int nearest(void)
+ * Mega Man or peeking in at a corner isn't what you meant); none = free aim.
+ * anywhere: the nearest one wherever it is */
+static int nearest(int anywhere)
 {
     int px = PS16(0x14), pz = PS16(0x18), k, best = -1;
     double bd = 1e30;
     for (k = 0; k < g_ncand; k++) {
         double dx = g_cand[k].x - px, dz = g_cand[k].z - pz, d = dx * dx + dz * dz;
-        if (!g_cand[k].central)
+        if (!anywhere && !g_cand[k].central)
             continue;
         if (d < bd) {
             bd = d;
@@ -218,8 +219,13 @@ static void on_target_store(regs_t *r)
     if (g_lock_id >= 0)
         for (k = 0; k < g_ncand && g_cand[k].id != g_lock_id; k++)
             ;
-    if (k < 0 || k >= g_ncand)
-        k = nearest();   /* first lock, or the locked enemy is gone: the nearest */
+    if (k < 0 || k >= g_ncand) {
+        k = nearest(0);   /* first lock, or the locked enemy is gone: the nearest */
+        /* the boat rides: with none in view, the one coming from the side or behind (the game's
+           own aim there turns to the nearest wherever it is) */
+        if (k < 0 && GVAR(uint8_t, G_RAIL_AIM) == 1)
+            k = nearest(1);
+    }
     sw = (int)InterlockedExchange(&g_switch, 0);
     if (k >= 0 && sw) {
         int j = next_to(k, sw > 0 ? 1 : -1);

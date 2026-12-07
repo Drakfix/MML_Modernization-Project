@@ -663,10 +663,14 @@ static int cam_collide(const int32_t *t, int dist, int yaw, int p4)
  * the aim and shoots (player_try_aim 0x4ACF2E; pre_14 never leaves it then). The camera is
  * scripted, so the orbit stands aside, and the pad used to reach the game in the stock layout
  * (X shoots, the stick turns at the stock digital rate, RT does nothing). In modern mode the
- * sticks and the mouse turn and tilt with analog speed, the modern buttons shoot, and the aim
- * action zooms the view in (slower aim while zoomed, crosshair shown). The game's own aim button
- * (R2) would turn Mega Man to the nearest enemy here (FUN_004ABAE7 -> the target branch of
- * player_state_14), but the targets are mostly beyond its pick range, so it isn't handed over.
+ * sticks and the mouse turn and tilt with analog speed and the modern buttons shoot. The aim
+ * action is lock-on or zoom: with an enemy or a missile in range (our pick, lockon.c) the game
+ * gets its own aim button (R2), which turns and tilts Mega Man to the target (FUN_004ABAE7 -> the
+ * target branch of player_state_14); the right stick flicks and the wheel switch targets. With
+ * nothing to lock, and always with [controls] aim_button=free, the view zooms in instead (slower
+ * aim while zoomed, crosshair shown); a hold that has had a lock doesn't zoom. A lock leaves the
+ * aim tilted at where the target was (often down at the water): once it ends, the aim eases back
+ * to level, until the player tilts.
  * Without R2 the state turns by
  * the turn masks (FUN_004B5429, up to 0x48 per update) and tilts +0x108 by the fwd/back masks
  * (FUN_004B52F0, up to 0x40 per update, clamp +-0x200); we hand it neither and write facing and
@@ -676,12 +680,14 @@ static int cam_collide(const int32_t *t, int dist, int yaw, int p4)
 #define RAIL_PITCH_LIMIT  0x200   /* the manual aim's own clamp in this mode (FUN_004B52F0) */
 #define RAIL_ZOOM         1.5     /* view zoom while the aim action is held */
 #define RAIL_ZOOM_EASE    0.22    /* fraction of the way to the wanted zoom per 1/60 s */
+#define RAIL_LEVEL_EASE   0.07    /* fraction of the aim tilt given back per 1/60 s after a lock */
 static LARGE_INTEGER g_rail_qpc;              /* last player update in rail mode (game thread) */
 static volatile LONG g_rail_mdx, g_rail_mdy;  /* mouse counts not applied yet */
 static volatile LONG g_rail_sx, g_rail_sy;    /* the aiming stick (right, else left / D-pad, else WASD) */
-static volatile LONG g_rail_zoom_want;        /* the aim action is held: zoom in */
+static volatile LONG g_rail_zoom_want;        /* the aim action is held: lock on, or zoom in */
 static double rail_zoom = 1.0;                /* current zoom (eased), game thread */
 static double rail_since_fire = 1e9;          /* 1/60 s since the last shot in rail mode (crosshair) */
+static int rail_relevel;                      /* a lock tilted the aim: ease it back to level */
 static double rail_px, rail_py, rail_pz;      /* where the shots go: first enemy or wall on their path */
 static volatile LONG rail_on_enemy;
 
@@ -719,6 +725,8 @@ static void rail_filter(pad_t *p)
         kbm_take_mouse(&mdx, &mdy, &mw);
         InterlockedExchangeAdd(&g_rail_mdx, mdx);
         InterlockedExchangeAdd(&g_rail_mdy, mdy);
+        if (mw && lockon_locked())
+            lockon_switch(mw < 0 ? 1 : -1);
         if (!sx && !sy && kbm_move(&kx, &ky))
             sx = kx, sy = ky;
     }
@@ -731,14 +739,17 @@ static void rail_filter(pad_t *p)
     if (ACT(acts, ACT_TALK))    out |= BTN_Y;
     if (ACT(acts, ACT_MENU))    out |= BTN_START;
     if (ACT(acts, ACT_SELECT))  out |= BTN_BACK;
+    if (g_rail_zoom_want && lockon_locked())
+        out |= BTN_LB;   /* R2: the game turns him to the target */
     p->wButtons = out;
     p->bLeftTrigger = p->bRightTrigger = 0;
     p->sThumbLX = p->sThumbLY = p->sThumbRX = p->sThumbRY = 0;
 }
 
-/* back to no zoom (leaving the rail aim, or modern controls off) */
+/* back to no zoom or re-leveling (leaving the rail aim, or modern controls off) */
 static void rail_zoom_reset(void)
 {
+    rail_relevel = 0;
     if (rail_zoom != 1.0) {
         rail_zoom = 1.0;
         mml_zoom(1.0f);
@@ -757,11 +768,23 @@ static void rail_apply(void)
         return;
     }
     /* zoom: eased in and out; the aim slows toward the shoulder-aim sensitivity as it zooms */
-    want = g_rail_zoom_want ? RAIL_ZOOM : 1.0;
+    want = g_rail_zoom_want && !lockon_had() ? RAIL_ZOOM : 1.0;
     rail_zoom += (want - rail_zoom) * (1.0 - pow(1.0 - RAIL_ZOOM_EASE, k));
     if (fabs(rail_zoom - want) < 0.002)
         rail_zoom = want;
     mml_zoom((float)rail_zoom);
+    if (g_rail_zoom_want && lockon_locked()) {   /* the game aims; a stick flick: the next target */
+        static int armed = 1;
+        double n = stick_norm(g_rail_sx);
+        rail_relevel = 1;
+        if (armed && (n > 0.7 || n < -0.7)) {
+            lockon_switch(n > 0 ? 1 : -1);
+            armed = 0;
+        } else if (n > -0.3 && n < 0.3) {
+            armed = 1;
+        }
+        return;
+    }
     sens = 1.0 + (g_aim_sens / 100.0 - 1.0) * (rail_zoom - 1.0) / (RAIL_ZOOM - 1.0);
     yaw = sens * (RAIL_YAW_SPEED * (g_yaw_speed / YAW_SPEED) * stick_norm(g_rail_sx) * k +
                   dx * MOUSE_YAW_PER_COUNT * g_mouse_scale);
@@ -770,6 +793,14 @@ static void rail_apply(void)
     if (yaw != 0) {   /* facing: 12-bit angle . 16-bit fraction */
         uint32_t f = (uint32_t)RD32(G_PLAYER_FACING) + (uint32_t)(int32_t)floor(yaw * 65536.0 + 0.5);
         WR32(G_PLAYER_FACING, f & 0x0FFFFFFFu);
+    }
+    if (pitch != 0)
+        rail_relevel = 0;
+    if (rail_relevel) {
+        pv = (int64_t)floor(GVAR(int32_t, PL(0x106)) * pow(1.0 - RAIL_LEVEL_EASE, k));
+        if (pv > -65536 && pv < 65536)
+            pv = 0, rail_relevel = 0;
+        GVAR(int32_t, PL(0x106)) = (int32_t)pv;
     }
     if (pitch != 0) {   /* +0x108 with its fraction at +0x106 */
         pv = (int64_t)GVAR(int32_t, PL(0x106)) + (int64_t)floor(pitch * 65536.0 + 0.5);
@@ -834,6 +865,8 @@ static void input_update(void)
         if (rail_live()) {   /* the boat rides: the mouse aims there (rail_apply) */
             InterlockedExchangeAdd(&g_rail_mdx, mdx);
             InterlockedExchangeAdd(&g_rail_mdy, mdy);
+            if (mwheel && lockon_locked())
+                lockon_switch(mwheel < 0 ? 1 : -1);
             mdx = mdy = mwheel = 0;
         }
         g_kbm_acts = (LONG)kbm_actions();
@@ -951,7 +984,8 @@ static void input_update(void)
         /* a lock starts only where the game allows targeting (combat HUD up);
          * once it happened, the hold stays a lock-on hold until aim is released */
         /* (free aim: the aim button never locks on) */
-        lockon_want(!g_aim_free && hold && (lockon_had() || g_lock_test ||
+        /* (the boat rides: no orbit there, but the same pick; rail_filter hands the game R2) */
+        lockon_want(!g_aim_free && (hold || (aiming && rail_live())) && (lockon_had() || g_lock_test ||
                                             (GVAR(uint8_t, G_TARGET_FLAGS) & 2)));
         lock_active = !g_aim_free && hold && (lockon_locked() || g_lock_test);
         lock_free = !g_aim_free && hold && !lock_active && lockon_had();
@@ -3336,7 +3370,7 @@ float controls_crosshair(void)
         idle++;
     }
     if (rail_live()) {   /* the boat rides: while zoomed and after shots, where they go (rail_crosshair) */
-        if (!g_crosshair)
+        if (!g_crosshair || lockon_locked())   /* locked: the reticle is on the target */
             return 0;
         if (rail_zoom > 1.0)
             return 1.0f;
