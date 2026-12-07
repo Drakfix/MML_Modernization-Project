@@ -10,7 +10,7 @@ music and voices always come from your copy. It does include a translation of th
 program code (see [How it works](#how-it-works)), which only runs with the files of your own
 copy.
 
-**Current version: 0.9.10 beta.** The 0.1 releases are kept on the
+**Current version: 0.9.11 beta.** The 0.1 releases are kept on the
 [`legacy-0.1`](../../tree/legacy-0.1) branch and are no longer maintained.
 
 ## Contents
@@ -145,6 +145,16 @@ copy.
   **Fast** (the default) is 30% above it. It is in the Controls settings of both menus.
 - **No restart on Start+Select** ([#23](../../issues/23)). Pressing Start and Select together no longer resets the game, as with
   Shift and Enter on the keyboard.
+
+**0.9.11:**
+
+- **Lock-on on the boat** ([#25](../../issues/25)). Hold aim on Roll's boat rides to lock on to enemies and
+  missiles in range. With nothing to lock, the view zooms in as before. See
+  [Boat shooting sections](#boat-shooting-sections).
+- **Stuck standing** ([#24](../../issues/24)). Fixed a way Mega Man could stay standing and ignore the controls
+  after a sideways or backward run with lock-on or aiming.
+- **Mayor's office** ([#25](../../issues/25)). The floor no longer turns black in the low camera shots of the
+  cutscene.
 
 ## What's new in 0.8
 
@@ -338,8 +348,8 @@ the Japanese line being spoken.
   behavior.
 - **Analog movement.** A light stick tilt walks, a full tilt runs.
 - **Boat shooting sections.** Where Mega Man rides Roll's boat and only aims and shoots, the
-  modern layout applies too: analog aim on the sticks and the mouse, RT to shoot, LT to zoom in,
-  and a crosshair that shows where the shots go.
+  modern layout applies too: analog aim on the sticks and the mouse, RT to shoot, LT to lock on
+  or zoom in, and a crosshair that shows where the shots go.
 - **Jet Skates on RB.** Hold RB to skate at once from standing or running, with no start-up
   pause. Speed follows the stick, up to 30% faster than the original at full tilt. Jumps work
   on skates and keep their speed. Hard turns and turn-arounds keep the original lean, sound
@@ -656,7 +666,11 @@ controls on:
 | Right stick, left stick, D-pad, mouse or W A S D | Turn and aim up or down (analog) |
 | RT / left click | Shoot |
 | B / Q | Special weapon |
-| LT, LB / right click (hold) | Zoom in (slower aim, using **Aim sensitivity**) |
+| LT, LB / right click (hold) | Lock on to an enemy or missile in range; with none, zoom in (slower aim, using **Aim sensitivity**) |
+| Right stick flick / mouse wheel (while locked on) | Switch targets |
+
+With **Aim button** set to free aim (as in the Shooter style), the button always zooms and never
+locks on.
 
 The crosshair shows where the shots go. It appears while zoomed and with each shot, fades out a
 few seconds after the last one, and follows the `crosshair` setting. Turn speed follows the
