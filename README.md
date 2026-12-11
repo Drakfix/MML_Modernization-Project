@@ -13,11 +13,13 @@ copy.
 [release notes](../../releases). The 0.1 releases are kept on the
 [`legacy-0.1`](../../tree/legacy-0.1) branch and are no longer maintained.
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 | Platform | Download | Install |
 |----------|----------|---------|
-| Windows 10 / 11 | `MML-Setup.exe` | [Windows](#installation-on-windows) |
-| Android 9 or newer | `MML-<version>.apk` | [Android](#installation-on-android) |
-| Linux (experimental) | `mml-linux-<version>-x86_64.tar.gz` | [Linux](#installation-on-linux-experimental) |
+| Windows 10 / 11 | `MML-Setup.exe`, or `MML-<version>-windows-x64.zip` (portable) | [Windows](#installation-on-windows), [RecompLauncher](#installation-with-recomplauncher) |
+| Android 9 or newer | `MML-<version>-android-arm64.apk` | [Android](#installation-on-android), [RecompLauncher](#installation-with-recomplauncher) |
+| Linux (experimental) | `mml-linux-<version>-x86_64.tar.gz` | [Linux](#installation-on-linux-experimental), [RecompLauncher](#installation-with-recomplauncher) |
 
 ## Contents
 
@@ -26,6 +28,7 @@ copy.
 - [Installation on Windows](#installation-on-windows)
 - [Installation on Android](#installation-on-android)
 - [Installation on Linux (experimental)](#installation-on-linux-experimental)
+- [Installation with RecompLauncher](#installation-with-recomplauncher)
 - [Controls](#controls)
 - [Settings](#settings)
 - [Shaders, ReShade and texture packs](#shaders-reshade-and-texture-packs)
@@ -196,7 +199,7 @@ This is not the same as the blue **Windows protected your PC** screen (SmartScre
 1. Copy your Mega Man Legends folder (the one with `MEGAMAN.EXE`, `DAT`, `BGM` and `SPH`) to the
    device, for example into `Download`. To bring your saves along, include the `DASH_*.MCD`
    files.
-2. Download `MML-<version>.apk` from the [latest release](../../releases) and install it (allow
+2. Download `MML-<version>-android-arm64.apk` from the [latest release](../../releases) and install it (allow
    installing apps from your browser or file manager when Android asks).
 3. Open **Mega Man Legends**, choose **Import Mega Man Legends (US)**, pick the game folder and
    allow access.
@@ -239,6 +242,33 @@ or extract the new archive over the old folder. The game and the saves are kept.
 
 In the start menu, the arrow keys choose, Space changes, Enter plays, Esc quits, and Q and E
 switch pages.
+
+## Installation with RecompLauncher
+
+[RecompLauncher](https://recomplauncher.com) installs, updates and starts the project on Windows,
+Linux and Android. The project ships a `recomplauncher.json` in every release, so the launcher
+knows how to set it up.
+
+1. Add Mega Man Legends Modernization Project in the launcher.
+2. When it asks for your game, pick your Mega Man Legends folder (the one with `MEGAMAN.EXE`,
+   `DAT`, `BGM` and `SPH`; a Rockman DASH folder with `ROCKMAN.EXE` works too). Include the
+   `DASH_*.MCD` files if you want your saves.
+3. The launcher copies and patches the game once. Then press **Play**.
+
+On Windows and Linux everything the game makes (the copy of your game, `mml.ini`, saves and logs)
+goes into the launcher's data folder for this game, `recompdata` next to the app. Saves are the
+`DASH_*.MCD` files in it, and in its `Japanese` folder for Rockman DASH. The game's own
+settings are in the launcher's settings for the game and in the in-game start menu. Hold **Back**
+(**F2** on the keyboard) on the title screen to open the start menu again.
+
+The launcher updates the app, so **Update** is hidden in the start menu. An existing Setup
+install is not touched; to keep its saves, pick its folder as the game in the launcher once. A
+Setup install and the launcher can stay side by side.
+
+On Android the launcher starts the same app as the APK. The import works as described in
+[Installation on Android](#installation-on-android). The app lets the launcher copy its saves
+folder, so the launcher can back up and restore saves there as well. This phone folder is not
+shared with the PC saves.
 
 ## Controls
 
@@ -441,9 +471,12 @@ and in its `Japanese` folder. The folder you imported from is not changed.
 4. Delete the added DLLs listed above.
 
 **Android:** uninstall the app. This also removes the imported game and saves, which are in
-`Android/data/org.mml.legends/files`.
+`Android/data/org.mml.legends/files` (the saves in its `saves` folder).
 
 **Linux:** delete the `mml-linux` folder and `~/.local/share/mml-modernization`.
+
+**RecompLauncher:** remove the game in the launcher. Its data folder (`recompdata`) holds the
+saves, so copy the `DASH_*.MCD` files out first.
 
 ## Known issues
 
@@ -523,7 +556,8 @@ Android NDK's `clang-cl` (set `RECOMP_CLANG` to it) and Python 3 with
 |---------|--------|
 | `native\build.bat` | `native\build\mml.dll` |
 | `native\build_runner.bat x64` | `native\build\mml_run64.exe` |
-| `build\build_release.bat` | `dist\MML-Setup.exe` (also rebuilds the runtime and the start menu) |
+| `build\build_release.bat` | `dist\MML-Setup.exe` and `dist\MML-<version>-windows-x64.zip` (the portable build for RecompLauncher; also rebuilds the runtime and the start menu) |
+| `python tools\make_portable.py` | only the portable zip, from an assembled `dist\release` (`--folder <dir>` writes a folder to try in the launcher's developer tools) |
 
 `build_release.bat` needs `MML_GAME_DIR` set to a game folder that holds the redistributable DLLs
 (`SDL3.dll`, `x64\SDL3.dll`, `librashader.dll` and the wrappers) and the intro video. librashader
