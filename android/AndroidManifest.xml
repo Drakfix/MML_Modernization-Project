@@ -3,8 +3,8 @@
      No game data is in the package: the game's own files are read from the device. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.mml.legends"
-    android:versionCode="33"
-    android:versionName="0.9.11-beta">
+    android:versionCode="34"
+    android:versionName="0.9.12-beta">
 
     <!-- RecompLauncher's save door checks who is asking (RecompSaveDoor.java) -->
     <queries>
