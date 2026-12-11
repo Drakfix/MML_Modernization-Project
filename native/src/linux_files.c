@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "gamefiles.h"
+#include "launcher.h"
 #include "log.h"
 #include "plat_sdl.h"
 #include "subtitles_get.h"
@@ -45,6 +46,8 @@ const char *gamefiles_home(int argc, char **argv)
     for (i = 1; i + 1 < argc; i++)
         if (strcmp(argv[i], "--game-dir") == 0)
             v = argv[i + 1];
+    if (!(v && *v))
+        v = launcher_data();   /* (RecompLauncher: everything the game makes goes in its data folder) */
     if (v && *v)
         snprintf(dir, sizeof dir, "%s", v);
     else if (data && *data)
@@ -130,6 +133,7 @@ static volatile int g_state = IMPORT_IDLE;
 static volatile int64_t g_done, g_total;
 static char g_msg[300], g_dest[MAX_PATH], g_src[MAX_PATH];
 static int g_jp;
+static int g_keep;   /* RecompLauncher's step (gamefiles_import_from): saves already there stay, the exe is copied again */
 static entry *g_files;
 static int g_nfiles, g_cap;
 
@@ -259,8 +263,11 @@ static int SDLCALL copy_thread(void *unused)
     for (i = 0; i < g_nfiles; i++) {
         char to[MAX_PATH], *slash;
         struct stat st;
+        int save = g_keep && (ends_with(g_files[i].rel, ".MCD") || ends_with(g_files[i].rel, ".MCD.QUICKSAVE")),
+            exe = g_keep && (strcasecmp(g_files[i].rel, exe_name) == 0 || strcasecmp(g_files[i].rel, cfg_name) == 0);
         snprintf(to, sizeof to, "%s/%s", g_dest, g_files[i].rel);
-        if (stat(to, &st) == 0 && S_ISREG(st.st_mode) && (int64_t)st.st_size == g_files[i].size) {   /* (there from before) */
+        if (stat(to, &st) == 0 && S_ISREG(st.st_mode) &&
+            (save || (!exe && (int64_t)st.st_size == g_files[i].size))) {   /* (there from before) */
             g_done += g_files[i].size;
             continue;
         }
@@ -298,6 +305,24 @@ static void SDLCALL picked(void *unused, const char *const *files, int filter)
         return;
     }
     snprintf(g_src, sizeof g_src, "%s", files[0]);
+    t = SDL_CreateThread(copy_thread, "mml-import", NULL);
+    if (t)
+        SDL_DetachThread(t);
+    else
+        fail("Couldn't start the copy");
+}
+
+void gamefiles_import_from(const char *src, const char *dir, int jp)
+{
+    SDL_Thread *t;
+    snprintf(g_src, sizeof g_src, "%s", src);
+    compat_path(dir, g_dest, sizeof g_dest);
+    g_jp = jp;
+    g_keep = 1;
+    g_done = g_total = 0;
+    snprintf(g_msg, sizeof g_msg, "%s", "Looking through the folder");
+    g_state = IMPORT_PICKING;
+    log_printf("gamefiles: importing %s (the %s version) into %s", g_src, jp ? "Japanese" : "US", g_dest);
     t = SDL_CreateThread(copy_thread, "mml-import", NULL);
     if (t)
         SDL_DetachThread(t);

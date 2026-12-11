@@ -224,6 +224,12 @@ int plat_relaunch_menu(const char *home)
     PROCESS_INFORMATION pi;
     relaunch_find f;
     int k;
+    if (GetEnvironmentVariableA("MML_MENU_WAITS", NULL, 0) > 0) {   /* (RecompLauncher: the start menu that started this game waits for it and brings the menu again, runner.c) */
+        log_printf("plat: back to the start menu: the game closes, the menu that started it comes again");
+        AllowSetForegroundWindow(ASFW_ANY);   /* (this program is in front: the menu's window may take over) */
+        TerminateProcess(GetCurrentProcess(), 0);
+        return 1;
+    }
     _snprintf_s(exe, sizeof exe, _TRUNCATE, "%s\\mml_run64.exe", home);
     if (GetFileAttributesA(exe) == INVALID_FILE_ATTRIBUTES) {
         log_printf("plat: no start menu to go back to (%s isn't there)", exe);

@@ -194,6 +194,23 @@ int gamefiles_edition(const char *root)
     return !us_ok && jp_ok;   /* (not chosen yet: the one there is) */
 }
 
+const char *gamefiles_patch_id(void)
+{
+#ifdef MML_PATCH_DATA
+    static char id[700];
+    int k;
+    if (!id[0])
+        for (k = 0; k < PD_NEDITIONS; k++) {
+            if (k)
+                strcat_s(id, sizeof id, ",");
+            strcat_s(id, sizeof id, PD_EDITIONS[k].patched);
+        }
+    return id;
+#else
+    return "";
+#endif
+}
+
 int gamefiles_finish(const char *dir, char *msg, size_t n)
 {
 #ifdef MML_PATCH_DATA

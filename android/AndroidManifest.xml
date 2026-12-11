@@ -6,6 +6,11 @@
     android:versionCode="33"
     android:versionName="0.9.11-beta">
 
+    <!-- RecompLauncher's save door checks who is asking (RecompSaveDoor.java) -->
+    <queries>
+        <package android:name="com.recomplauncher.app" />
+    </queries>
+
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
@@ -39,6 +44,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- RecompLauncher's save door (cloud saves): lets the launcher, and only it, copy the saves folder
+             (Android/data/org.mml.legends/files/saves, the Japanese version's saves inside it) -->
+        <provider
+            android:name="com.recomplauncher.savedoor.RecompSaveDoor"
+            android:authorities="org.mml.legends.recompsaves"
+            android:exported="true">
+            <meta-data android:name="recomplauncher.saves" android:value="{external}/saves" />
+        </provider>
         <!-- restarts the app (back to the start menu from the game): in a process of its own, no window -->
         <activity android:name="org.mml.legends.RestartActivity"
             android:process=":restart"

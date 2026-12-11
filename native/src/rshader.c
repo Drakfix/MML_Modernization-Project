@@ -26,6 +26,7 @@
 #endif
 #include "../vendor/librashader/librashader.h"
 
+#include "launcher.h"
 #include "log.h"
 
 #ifndef STACK_SIZE_PARAM_IS_A_RESERVATION
@@ -85,7 +86,15 @@ static HMODULE open_library(const char *game_dir, char *path, size_t n)
 {
     HMODULE m;
 #if defined(_WIN64)
-    _snprintf_s(path, n, _TRUNCATE, "%s\\x64\\librashader.dll", game_dir);   /* the 64-bit build's */
+    {   /* the 64-bit build's, in x64\ next to the program (RecompLauncher: the game folder is elsewhere) */
+        char *slash;
+        GetModuleFileNameA(NULL, path, (DWORD)n);
+        slash = strrchr(path, '\\');
+        if (slash)
+            *slash = 0;
+        strcat_s(path, n, "\\x64\\librashader.dll");
+        (void)game_dir;
+    }
 #elif defined(_WIN32)
     _snprintf_s(path, n, _TRUNCATE, "%s\\librashader.dll", game_dir);
 #else
@@ -238,6 +247,7 @@ static int build_chain(void)
         filter_chain_d3d11_opt_t opt;
         memset(&opt, 0, sizeof opt);
         opt.version = LIBRASHADER_CURRENT_VERSION;
+        opt.disable_cache = launcher_active();   /* (its cache is in the user's AppData: not under RecompLauncher) */
         err = L.d3d11_create(&preset, g_job.d3d11, &opt, &g_d3d11);   /* (consumes the preset) */
         if (err)
             g_d3d11 = NULL;
@@ -250,6 +260,9 @@ static int build_chain(void)
         memset(&opt, 0, sizeof opt);
         opt.version = LIBRASHADER_CURRENT_VERSION;
         opt.frames_in_flight = g_job.vk->frames_in_flight;
+#ifdef _WIN32
+        opt.disable_cache = launcher_active();   /* (as above; on Linux the cache goes to XDG_CACHE_HOME, runner.c) */
+#endif
         opt.use_dynamic_rendering = false;   /* render passes: Vulkan 1.1, no extension needed */
         memset(&dev, 0, sizeof dev);
         dev.physical_device = g_job.vk->phys;

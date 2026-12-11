@@ -24,6 +24,7 @@
 #endif
 
 #include "gamefiles.h"
+#include "launcher.h"
 #include "log.h"
 #include "mml.h"
 #include "updater.h"
@@ -139,7 +140,7 @@ static int app_dir(char *out, size_t n)
 
 int update_can(void)
 {
-    return 1;
+    return !launcher_active();   /* (RecompLauncher installs and updates the app: no check, no download, no replacing files) */
 }
 
 const char *update_current(void)
@@ -500,7 +501,7 @@ static void run(LPTHREAD_START_ROUTINE fn)
 
 void update_check_begin(void)
 {
-    if (g_state == UPD_CHECKING || g_state == UPD_DOWNLOADING || g_state == UPD_INSTALLING)
+    if (launcher_active() || g_state == UPD_CHECKING || g_state == UPD_DOWNLOADING || g_state == UPD_INSTALLING)
         return;
     strcpy_s(g_msg, sizeof g_msg, "Asking GitHub for the newest version");
     g_state = UPD_CHECKING;
@@ -510,7 +511,7 @@ void update_check_begin(void)
 void update_install_begin(void)
 {
 #if CAN_INSTALL
-    if (g_state != UPD_AVAILABLE)
+    if (launcher_active() || g_state != UPD_AVAILABLE)
         return;
 #ifdef _WIN32
     _snprintf_s(g_msg, sizeof g_msg, _TRUNCATE, "Downloading Setup %s", g_ver);

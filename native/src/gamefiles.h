@@ -32,6 +32,13 @@ int gamefiles_can_import(void);                 /* this platform has one */
 void gamefiles_import_begin(const char *dir, int jp);
 /* its state now; status: a line for the screen; progress 0..1 while copying */
 int gamefiles_import_poll(char *status, size_t n, float *progress);
+/* RecompLauncher's setup step: the same import without the picker, from the folder src into dir, on a
+   thread of its own (poll as above). Saves and settings already in dir are kept, the player's exe is
+   copied again; nothing is asked. */
+void gamefiles_import_from(const char *src, const char *dir, int jp);
+/* the patches this build applies, as text ("" without patch data): when it is the same as an earlier
+   run's, the games it patched are up to date */
+const char *gamefiles_patch_id(void);
 /* the bundled intro (Modernization\intro.mpg) into dir if it isn't there; 1 = there now */
 int gamefiles_bundled_intro(const char *dir);
 /* what a fresh game folder lacks, never overwriting: our default mml.ini (bundled), and with a

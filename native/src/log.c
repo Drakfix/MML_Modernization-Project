@@ -20,6 +20,15 @@ void log_open_file(const char *path)
 {
     g_log = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS,
                         FILE_ATTRIBUTE_NORMAL, NULL);
+    if (g_log == INVALID_HANDLE_VALUE) {   /* (held by another program: the start menu that waits for the game under RecompLauncher) */
+        char alt[MAX_PATH + 8];
+        int k;
+        for (k = 2; k < 6 && g_log == INVALID_HANDLE_VALUE; k++) {
+            _snprintf_s(alt, sizeof alt, _TRUNCATE, "%s.%d", path, k);
+            g_log = CreateFileA(alt, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS,
+                                FILE_ATTRIBUTE_NORMAL, NULL);
+        }
+    }
 }
 
 void log_printf(const char *fmt, ...)

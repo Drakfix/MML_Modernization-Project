@@ -77,18 +77,43 @@ static int copy_file(const char *from, const char *to, volatile int64_t *done)
     return 1;
 }
 
+/* An app file for dir, from the folder the program is in: Setup puts mml.ini and the intro in the app's
+   own folder, so there is nothing to do there. In RecompLauncher's data folder (the program is
+   elsewhere) they come from the release: its defaults folder first (mml.ini, CAPCOM.AVI), then beside
+   the program. */
 int gamefiles_bundled_file(const char *name, const char *dir)
 {
-    (void)name;
-    (void)dir;
-    return 0;   /* (Setup puts mml.ini and the intro in the app's folder) */
+    char app[MAX_PATH], from[MAX_PATH], to[MAX_PATH], *slash;
+    int k;
+    GetModuleFileNameA(NULL, app, sizeof app);
+    slash = strrchr(app, '\\');
+    if (slash)
+        *slash = 0;
+    _snprintf_s(to, sizeof to, _TRUNCATE, "%s\\%s", dir, name);
+    for (k = 0; k < 2; k++) {
+        if (k == 0)
+            _snprintf_s(from, sizeof from, _TRUNCATE, "%s\\defaults\\%s", app, name);
+        else if (_stricmp(app, dir) != 0)
+            _snprintf_s(from, sizeof from, _TRUNCATE, "%s\\%s", app, name);
+        else
+            break;
+        if (exists(from)) {
+            if ((slash = strrchr(to, '\\')) != NULL) {
+                *slash = 0;
+                mkdirs(to);
+                *slash = '\\';
+            }
+            return copy_file(from, to, NULL);
+        }
+    }
+    return 0;
 }
 
 int gamefiles_bundled_intro(const char *dir)
 {
     char p[MAX_PATH];
     _snprintf_s(p, sizeof p, _TRUNCATE, "%s\\Modernization\\intro.mpg", dir);
-    return exists(p);
+    return exists(p) || gamefiles_bundled_file("Modernization\\intro.mpg", dir);
 }
 
 /* ---- the runtime beside a version's program (the Classic engine) ---- */
@@ -127,6 +152,7 @@ static volatile int g_state = IMPORT_IDLE;
 static volatile int64_t g_done, g_total;
 static char g_msg[300], g_dest[MAX_PATH], g_src[MAX_PATH];
 static int g_jp;
+static int g_keep;   /* RecompLauncher's step (gamefiles_import_from): saves already there stay, the exe is copied again */
 static HWND g_owner;
 static entry *g_files;
 static int g_nfiles, g_cap;
@@ -279,7 +305,9 @@ static void copy_tree(void)
         _snprintf_s(to, sizeof to, _TRUNCATE, "%s\\%s", g_dest, g_files[i].rel);
         if (GetFileAttributesExA(to, GetFileExInfoStandard, &a) && !(a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
             int64_t have = (int64_t)a.nFileSizeHigh << 32 | a.nFileSizeLow;
-            if (have == g_files[i].size || _stricmp(g_files[i].rel, "CAPCOM.AVI") == 0) {
+            int save = g_keep && (ends_with(g_files[i].rel, ".MCD") || ends_with(g_files[i].rel, ".MCD.QUICKSAVE")),
+                exe = g_keep && (_stricmp(g_files[i].rel, exe_name) == 0 || _stricmp(g_files[i].rel, cfg_name) == 0);
+            if (save || (!exe && (have == g_files[i].size || _stricmp(g_files[i].rel, "CAPCOM.AVI") == 0))) {
                 g_done += g_files[i].size;   /* (there from before; CAPCOM.AVI: Setup's, our intro) */
                 continue;
             }
@@ -350,6 +378,31 @@ static DWORD WINAPI import_thread(LPVOID unused)
     IFileOpenDialog_Release(d);
     CoUninitialize();
     return 0;
+}
+
+static DWORD WINAPI from_thread(LPVOID unused)
+{
+    (void)unused;
+    copy_tree();
+    return 0;
+}
+
+void gamefiles_import_from(const char *src, const char *dir, int jp)
+{
+    HANDLE t;
+    strcpy_s(g_src, sizeof g_src, src);
+    strcpy_s(g_dest, sizeof g_dest, dir);
+    g_jp = jp;
+    g_keep = 1;
+    g_done = g_total = 0;
+    strcpy_s(g_msg, sizeof g_msg, "Looking through the folder");
+    g_state = IMPORT_PICKING;
+    log_printf("gamefiles: importing %s (the %s version) into %s", g_src, jp ? "Japanese" : "US", g_dest);
+    t = CreateThread(NULL, 0, from_thread, NULL, 0, NULL);
+    if (t)
+        CloseHandle(t);
+    else
+        fail("Couldn't start the copy");
 }
 
 int gamefiles_can_import(void)

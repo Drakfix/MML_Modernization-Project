@@ -15,6 +15,7 @@
 #ifndef _WIN32
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <sys/stat.h>
 #include "controls.h"
 #include "costack.h"
 #include "sampler.h"
@@ -25,6 +26,7 @@
 #include "gamefiles.h"
 #include "gfx.h"
 #include "input.h"
+#include "launcher.h"
 #include "menu.h"
 #include "plat.h"
 
@@ -134,10 +136,17 @@ static int start_menu(const char *dir)
 static int runner_main(void)
 {
     char dir[MAX_PATH], exe[MAX_PATH], *slash;
-    GetModuleFileNameA(NULL, dir, sizeof dir);
-    slash = strrchr(dir, '\\');
-    if (slash)
-        *slash = 0;
+#ifdef _WIN32
+    if (launcher_data())   /* (RecompLauncher: the game's folder is its data folder, the program stays where it is) */
+        strcpy_s(dir, sizeof dir, launcher_data());
+    else
+#endif
+    {
+        GetModuleFileNameA(NULL, dir, sizeof dir);
+        slash = strrchr(dir, '\\');
+        if (slash)
+            *slash = 0;
+    }
     SetCurrentDirectoryA(dir);
     log_open(dir);
     log_printf("mml_run %s in %s", MML_NATIVE_BUILD, dir);
@@ -289,9 +298,39 @@ static void menu_window_event(uint32_t win, uint32_t msg, uint32_t wparam, uint3
 }
 
 /* Play: the chosen engine as a program of its own; 0 if it started */
+/* Under RecompLauncher the game is this program's child and this program stays until it ends: the
+   launcher takes this process for the game (its play time, its saves backed up when it closes). The
+   game asks to go back to the start menu (hints.c) by writing menu_once and ending; then the menu
+   comes again, as a child of this one. A crash's code is passed on, a normal end is 0. */
+static int wait_for_game(HANDLE game, const char *ini)
+{
+    DWORD code = 0;
+    WaitForSingleObject(game, INFINITE);
+    GetExitCodeProcess(game, &code);
+    log_printf("menu: the game ended (code %lu)", code);
+    if (GetPrivateProfileIntA("general", "menu_once", 0, ini)) {
+        char exe[MAX_PATH], cmd[MAX_PATH + 16];
+        STARTUPINFOA si;
+        PROCESS_INFORMATION pi;
+        GetModuleFileNameA(NULL, exe, sizeof exe);
+        _snprintf_s(cmd, sizeof cmd, _TRUNCATE, "\"%s\" --menu", exe);
+        memset(&si, 0, sizeof si);
+        si.cb = sizeof si;
+        AllowSetForegroundWindow(ASFW_ANY);
+        if (CreateProcessA(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+            CloseHandle(pi.hThread);
+            WaitForSingleObject(pi.hProcess, INFINITE);
+            GetExitCodeProcess(pi.hProcess, &code);
+            CloseHandle(pi.hProcess);
+        }
+    }
+    return code >= 0xC0000000u ? (int)code : 0;
+}
+
 static int launch_game(const char *dir, const char *ini, uint32_t win)
 {
-    char engine[32], renderer[32], exe[MAX_PATH], cmd[MAX_PATH + 4], vdir[MAX_PATH];
+    char engine[32], renderer[32], exe[MAX_PATH], cmd[MAX_PATH + 4], vdir[MAX_PATH], app[MAX_PATH], *slash;
+    int result = 0;
     const char *cwd = dir;
     STARTUPINFOA si;
     PROCESS_INFORMATION pi;
@@ -310,7 +349,11 @@ static int launch_game(const char *dir, const char *ini, uint32_t win)
         _snprintf_s(exe, sizeof exe, _TRUNCATE, "%s\\%s_NATIVE.EXE", vdir, base);
         if (GetFileAttributesA(exe) == INVALID_FILE_ATTRIBUTES)
             _snprintf_s(exe, sizeof exe, _TRUNCATE, "%s\\%s.EXE", vdir, base);
-        gamefiles_sync_runtime(dir, vdir);   /* (mml.dll and the wrappers beside it) */
+        GetModuleFileNameA(NULL, app, sizeof app);
+        if ((slash = strrchr(app, '\\')) != NULL)
+            *slash = 0;
+        gamefiles_sync_runtime(app, dir);    /* (RecompLauncher: the program isn't in the game's folder) */
+        gamefiles_sync_runtime(app, vdir);   /* (mml.dll and the wrappers beside it) */
         if (_stricmp(renderer, "ddrawcompat") == 0)
             write_ddrawcompat_ini(vdir, ini);
         cwd = vdir;
@@ -321,6 +364,8 @@ static int launch_game(const char *dir, const char *ini, uint32_t win)
        until its window is active: the menu stays in front until the game's window is there, hands
        the foreground to it, and only then goes */
     AllowSetForegroundWindow(ASFW_ANY);
+    if (launcher_active())
+        SetEnvironmentVariableA("MML_MENU_WAITS", "1");   /* (plat_relaunch_menu: leave it to this program) */
     memset(&si, 0, sizeof si);
     si.cb = sizeof si;
     if (!CreateProcessA(exe, cmd, NULL, NULL, FALSE, 0, NULL, cwd, &si, &pi)) {
@@ -351,9 +396,11 @@ static int launch_game(const char *dir, const char *ini, uint32_t win)
     }
     if (win)
         plat_window_show(win, SW_HIDE);
+    if (launcher_active())
+        result = wait_for_game(pi.hProcess, ini);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
-    return 0;
+    return result;
 }
 
 static int start_menu_windows(void)
@@ -362,10 +409,14 @@ static int start_menu_windows(void)
     gfx_options o;
     uint32_t win;
     int w, h;
-    GetModuleFileNameA(NULL, dir, sizeof dir);
-    slash = strrchr(dir, '\\');
-    if (slash)
-        *slash = 0;
+    if (launcher_data()) {   /* (RecompLauncher: see runner_main) */
+        strcpy_s(dir, sizeof dir, launcher_data());
+    } else {
+        GetModuleFileNameA(NULL, dir, sizeof dir);
+        slash = strrchr(dir, '\\');
+        if (slash)
+            *slash = 0;
+    }
     SetCurrentDirectoryA(dir);
     _snprintf_s(log, sizeof log, _TRUNCATE, "%s\\Modernization", dir);
     CreateDirectoryA(log, NULL);
@@ -374,6 +425,10 @@ static int start_menu_windows(void)
     log_printf("start menu %s in %s", MML_NATIVE_BUILD, dir);
     _snprintf_s(ini, sizeof ini, _TRUNCATE, "%s\\mml.ini", dir);
     gamefiles_adopt(dir);   /* (the app installed into the player's game folder: that game, ready) */
+    if (launcher_data() || GetFileAttributesA(ini) == INVALID_FILE_ATTRIBUTES)
+        gamefiles_defaults(dir);   /* (a fresh unzipped release: its default mml.ini and intro) */
+    if (launcher_data())
+        launcher_merge_ini(dir);   /* (the launcher's settings came first: the rest of the defaults) */
     if (skip_start_menu(dir, ini))   /* (straight into the game) */
         return launch_game(dir, ini, 0);
     if (GetPrivateProfileIntA("debug", "remote_pad", 0, ini))   /* (test tools drive the menu too) */
@@ -398,9 +453,35 @@ static int start_menu_windows(void)
     return launch_game(dir, ini, win);
 }
 
+/* RecompLauncher's setup step (launcher.c): mml_run64.exe --prepare --game=<the player's folder> */
+static int prepare_main(void)
+{
+    char root[MAX_PATH], *slash;
+    const char *game = NULL;
+    int i;
+    for (i = 1; i < __argc; i++) {
+        if (strncmp(__argv[i], "--game=", 7) == 0)
+            game = __argv[i] + 7;
+        else if (strcmp(__argv[i], "--game") == 0 && i + 1 < __argc)
+            game = __argv[++i];
+    }
+    if (launcher_data()) {
+        strcpy_s(root, sizeof root, launcher_data());
+    } else {
+        GetModuleFileNameA(NULL, root, sizeof root);
+        slash = strrchr(root, '\\');
+        if (slash)
+            *slash = 0;
+    }
+    SetCurrentDirectoryA(root);
+    return launcher_prepare(root, game && *game ? game : NULL);
+}
+
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
     (void)inst; (void)prev; (void)show;
+    if (cmd && strstr(cmd, "--prepare"))
+        return prepare_main();
     if (cmd && strstr(cmd, "--menu"))
         return start_menu_windows();
     return runner_main();
@@ -428,6 +509,9 @@ static void game_thread(void *arg)
     dir = gamefiles_home(g_argc, g_argv);
 #endif
     compat_set_game_dir(dir ? dir : ".");
+#ifdef __ANDROID__
+    compat_use_saves_dir("saves");   /* (RecompLauncher's save door hands out this folder) */
+#endif
     {   /* [debug] sampler=1: from the start (mml.c starts it only at the first frame) */
         char ini[1024];
         snprintf(ini, sizeof ini, "%s\\mml.ini", dir ? dir : ".");
@@ -440,8 +524,39 @@ static void game_thread(void *arg)
 /* The game runs on a thread of ours whose stack holds the game's own stacks too (costack.h:
    the 32 MB one recomp_run starts on, the thread slots' 4 MB ones): 48 MB for those, 8 MB for
    the runner's own frames. */
+#ifndef __ANDROID__
+/* RecompLauncher's setup step (launcher.c): mml --prepare --game=<the player's folder>; no window */
+static int prepare_main(int argc, char **argv)
+{
+    const char *game = NULL, *dir = gamefiles_home(argc, argv);
+    int i;
+    for (i = 1; i < argc; i++) {
+        if (strncmp(argv[i], "--game=", 7) == 0)
+            game = argv[i] + 7;
+        else if (strcmp(argv[i], "--game") == 0 && i + 1 < argc)
+            game = argv[++i];
+    }
+    compat_set_game_dir(dir);
+    return launcher_prepare(dir, game && *game ? game : NULL);
+}
+#endif
+
 int main(int argc, char **argv)
 {
+    int i;
+#ifndef __ANDROID__
+    if (launcher_data()) {   /* (caches: the driver's shader cache, the shader presets' ... go in the data folder) */
+        char cache[MAX_PATH];
+        snprintf(cache, sizeof cache, "%s/cache", launcher_data());
+        mkdir(launcher_data(), 0755);
+        mkdir(cache, 0755);
+        setenv("XDG_CACHE_HOME", cache, 1);
+    }
+    for (i = 1; i < argc; i++)
+        if (strcmp(argv[i], "--prepare") == 0)
+            return prepare_main(argc, argv);
+#endif
+    (void)i;
     g_argc = argc;
     g_argv = argv;
     if (!costack_thread(48u << 20, 8u << 20, game_thread, NULL))

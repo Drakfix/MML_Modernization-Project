@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_system.h>
 
+#include "launcher.h"
 #include "log.h"
 
 static jclass activity_class(JNIEnv *env)
@@ -63,7 +64,7 @@ static void call_void(const char *name)
 
 int update_can(void)
 {
-    return 1;
+    return !launcher_active();   /* (RecompLauncher installs and updates the app: MmlActivity.underLauncher) */
 }
 
 const char *update_current(void)
@@ -97,12 +98,16 @@ const char *update_release_notes(void)
 
 void update_check_begin(void)
 {
+    if (launcher_active())
+        return;
     log_printf("update: looking for a new version (this is %s)", update_current());
     call_void("updateCheck");
 }
 
 void update_install_begin(void)
 {
+    if (launcher_active())
+        return;
     log_printf("update: install");
     call_void("updateInstall");
 }

@@ -19,6 +19,7 @@ public class RestartActivity extends Activity {
         if (pid > 0)
             Process.killProcess(pid);
         Intent i = new Intent(this, MmlActivity.class);
+        i.putExtra("RECOMPLAUNCHER", getIntent().getStringExtra("RECOMPLAUNCHER"));   /* (RecompLauncher started the app: still the case) */
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(i);
         finish();

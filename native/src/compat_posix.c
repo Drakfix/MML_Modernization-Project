@@ -185,9 +185,72 @@ void compat_set_game_dir(const char *dir)
    relative to it, the current folder) goes into that folder. */
 static char g_edition_dir[64];
 
+/* Android: the saves (DASH_*, the quick-save notes too) are in a folder of their own, saves/ (the
+   Japanese version's in saves/Japanese), away from the game's data: RecompLauncher's save door
+   (RecompSaveDoor.java) hands out that one folder for the cloud saves. */
+static char g_saves_dir[32];
+
+static int is_save_name(const char *name, size_t len)
+{
+    return len >= 5 && strncasecmp(name, "DASH_", 5) == 0;
+}
+
+static void saves_mkdir(void)
+{
+    char d[MAX_PATH * 2];
+    if (!g_saves_dir[0])
+        return;
+    snprintf(d, sizeof d, "%s/%s", g_game_dir, g_saves_dir);
+    mkdir(d, 0755);
+    if (g_edition_dir[0]) {
+        snprintf(d, sizeof d, "%s/%s/%s", g_game_dir, g_saves_dir, g_edition_dir);
+        mkdir(d, 0755);
+    }
+}
+
+/* the saves from before (in the game folder, and the Japanese version's in its folder) move in;
+   one that is already there is left alone */
+static void saves_migrate(const char *from_sub, const char *to_sub)
+{
+    char from[MAX_PATH * 2], to[MAX_PATH * 2], src[MAX_PATH * 2], dst[MAX_PATH * 2];
+    struct dirent *e;
+    struct stat st;
+    DIR *d;
+    snprintf(from, sizeof from, "%s%s%s", g_game_dir, from_sub[0] ? "/" : "", from_sub);
+    snprintf(to, sizeof to, "%s/%s%s%s", g_game_dir, g_saves_dir, to_sub[0] ? "/" : "", to_sub);
+    mkdir(to, 0755);
+    d = opendir(from);
+    if (!d)
+        return;
+    while ((e = readdir(d)) != NULL) {
+        if (!is_save_name(e->d_name, strlen(e->d_name)))
+            continue;
+        snprintf(src, sizeof src, "%s/%s", from, e->d_name);
+        snprintf(dst, sizeof dst, "%s/%s", to, e->d_name);
+        if (stat(src, &st) != 0 || !S_ISREG(st.st_mode) || stat(dst, &st) == 0)
+            continue;
+        if (rename(src, dst) == 0)
+            log_printf("compat: save %s moved into %s", e->d_name, to);
+        else
+            log_printf("compat: couldn't move save %s", e->d_name);
+    }
+    closedir(d);
+}
+
+void compat_use_saves_dir(const char *sub)
+{
+    snprintf(g_saves_dir, sizeof g_saves_dir, "%s", sub ? sub : "");
+    if (!g_saves_dir[0])
+        return;
+    saves_mkdir();
+    saves_migrate("", "");
+    saves_migrate("Japanese", "Japanese");
+}
+
 void compat_set_edition_dir(const char *sub)
 {
     snprintf(g_edition_dir, sizeof g_edition_dir, "%s", sub ? sub : "");
+    saves_mkdir();
 }
 
 static int edition_file(const char *name, size_t len)
@@ -213,7 +276,7 @@ static void edition_path(char *p, size_t n)
     char tmp[MAX_PATH * 2];
     const char *rel, *end;
     size_t skip = 0;
-    if (!g_edition_dir[0])
+    if (!g_edition_dir[0] && !g_saves_dir[0])
         return;
     if (p[0] == '/' && !(skip = under(p, g_game_dir)) && !(skip = under(p, g_game_cwd)))
         return;   /* (somewhere else) */
@@ -221,6 +284,14 @@ static void edition_path(char *p, size_t n)
     while (rel[0] == '.' && rel[1] == '/')
         rel += 2;
     end = strchr(rel, '/');
+    if (g_saves_dir[0] && !end && is_save_name(rel, strlen(rel))) {   /* a save: in saves/, the version's own */
+        snprintf(tmp, sizeof tmp, "%.*s%s/%s%s%s", (int)skip, p, g_saves_dir, g_edition_dir,
+                 g_edition_dir[0] ? "/" : "", rel);
+        snprintf(p, n, "%s", tmp);
+        return;
+    }
+    if (!g_edition_dir[0])
+        return;
     if (!end && strcasecmp(rel, "ROCKMAN.CFG") == 0) {
         /* The game's own settings, the controller's button bindings among them: the US version's
            file where it is there, so both versions play with the same bindings (the menus' own

@@ -29,6 +29,34 @@ public class MmlActivity extends SDLActivity {
         return new String[] { "SDL3", "main" };
     }
 
+    /* RecompLauncher (https://github.com/elripalda/RecompLauncher) starts the app with the extra
+       RECOMPLAUNCHER = "1". Then the launcher updates the app and the app's own updater stays off
+       (launcher.c asks underLauncher). RestartActivity passes the extra on, so it survives the way
+       back to the start menu. */
+    static final String EXTRA_LAUNCHER = "RECOMPLAUNCHER";
+    static volatile boolean sLauncher;
+
+    static void readLauncher(Intent i) {
+        if (i != null && i.getExtras() != null && "1".equals(String.valueOf(i.getExtras().get(EXTRA_LAUNCHER))))
+            sLauncher = true;
+    }
+
+    public static boolean underLauncher() {
+        return sLauncher;
+    }
+
+    @Override
+    protected void onCreate(android.os.Bundle state) {
+        readLauncher(getIntent());   /* (before SDL starts the native code) */
+        super.onCreate(state);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        readLauncher(intent);
+        super.onNewIntent(intent);
+    }
+
     static final int FONTS = 2, FIRST = 32, LAST = 126;
 
     /* The UI's text for native code (ui_font_android.c), laid out as ui_font_gdi.c does on
@@ -271,6 +299,13 @@ public class MmlActivity extends SDLActivity {
             byte[] buf = new byte[1 << 20];
             for (Entry e : files) {
                 File out = new File(sDest, e.rel);
+                String up = e.rel.toUpperCase(Locale.ROOT);
+                if (up.endsWith(".MCD") || up.endsWith(".MCD.QUICKSAVE")) {
+                    /* the saves go in saves/ (the Japanese version's in saves/Japanese), where the game
+                       keeps them (compat_use_saves_dir) and RecompLauncher's save door looks */
+                    File root = sJapanese ? new File(sDest).getParentFile() : new File(sDest);
+                    out = new File(new File(root, sJapanese ? "saves/Japanese" : "saves"), e.rel);
+                }
                 if (out.isFile() && out.length() == e.size) {   /* (there from before) */
                     sDone += e.size;
                     continue;
@@ -311,6 +346,7 @@ public class MmlActivity extends SDLActivity {
             public void run() {
                 Intent i = new Intent(a, RestartActivity.class);
                 i.putExtra(RestartActivity.EXTRA_PID, android.os.Process.myPid());
+                i.putExtra(EXTRA_LAUNCHER, sLauncher ? "1" : "0");
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 a.startActivity(i);
             }

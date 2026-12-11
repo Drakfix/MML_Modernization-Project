@@ -337,7 +337,7 @@ static const item g_start_items[] = {
     { PAGE_FILES, IT_UP_ACTION, "Update", "Looks for a newer release on GitHub, downloads its Linux archive (with "
       "curl or wget), checks it against the SHA-256 GitHub lists, copies the new files over this app's and starts "
       "it again. Other files in the app's folder, the imported games, settings and saves stay.", NULL, 0, PL_LINUX },
-    { PAGE_FILES, IT_UP_VERSION, "Installed version", "The version of the app you're running.", NULL, 0,
+    { PAGE_FILES, IT_UP_VERSION, "Installed version", "The version of the app you're running. With RecompLauncher, it keeps the app up to date.", NULL, 0,
       PL_ANDROID | PL_WIN | PL_LINUX },
     { PAGE_FILES, IT_UP_LATEST, "Newest release", "The newest release on GitHub (pre-releases aren't counted).",
       NULL, 0, PL_ANDROID | PL_WIN | PL_LINUX },
@@ -1671,7 +1671,10 @@ static int page_list(int page, int *list)
 {
     int i, n = 0;
     for (i = 0; i < NITEMS; i++)
-        if (g_items[i].page == page && (!g_items[i].plat || (g_items[i].plat & PL_HERE))) {
+        if (g_items[i].page == page && (!g_items[i].plat || (g_items[i].plat & PL_HERE)) &&
+            !(M.start && !update_can() &&   /* (RecompLauncher updates the app: only the version stays) */
+              (g_items[i].kind == IT_UP_ACTION || g_items[i].kind == IT_UP_LATEST ||
+               (g_items[i].kind == IT_CHOICE && g_items[i].ch == CH_UPDATES)))) {
             if (list)
                 list[n] = i;
             n++;
