@@ -190,6 +190,8 @@ def main():
     os.makedirs(pkgdir)
     program(pkgdir)
     assets(pkgdir)
+    # RecompLauncher reads this from the top of the package, next to the program
+    shutil.copyfile(os.path.join(REPO, "recomplauncher.json"), os.path.join(pkgdir, "recomplauncher.json"))
     archive = os.path.join(OUT, "mml-linux-%s-x86_64.tar.gz" % version())
     with tarfile.open(archive, "w:gz") as t:
         t.add(pkgdir, arcname="mml-linux")

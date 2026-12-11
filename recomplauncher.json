@@ -1,0 +1,196 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "Drakfix/MML_Modernization-Project",
+  "name": "Mega Man Legends Modernization Project",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "The folder of your own copy of Mega Man Legends for PC: the one with MEGAMAN.EXE and the DAT, BGM and SPH folders. The Japanese Rockman DASH folder (ROCKMAN.EXE) works too.",
+      "formats": [{ "type": "folder" }]
+    }
+  ],
+  "prepare": {
+    "program": ["mml_run64.exe", "mml"],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "Copying and patching your game",
+    "done": ["{data}/Modernization/recomplauncher-prepared.txt"],
+    "keeps_copy": true
+  },
+  "start": {
+    "program": ["mml_run64.exe", "mml"],
+    "args": ["--menu"]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/mml.ini" }]
+    }
+  ],
+  "settings": [
+    {
+      "id": "aspect",
+      "label": "Picture",
+      "group": "Display",
+      "help": "Fill draws as wide as your screen (experimental). 16:9 keeps a 16:9 picture on any screen. 4:3 is the original.",
+      "choices": [
+        { "label": "Fill screen", "set": { "video/aspect": "fill", "video/aspect_fill": "1", "video/native_width": "0" } },
+        { "label": "16:9", "set": { "video/aspect": "16:9", "video/aspect_fill": "1", "video/native_width": "0" } },
+        { "label": "4:3 original", "set": { "video/aspect": "4:3", "video/aspect_fill": "1", "video/native_width": "0" } }
+      ],
+      "defaults": { "video/aspect": "fill", "video/aspect_fill": "1", "video/native_width": "0" }
+    },
+    {
+      "id": "fps",
+      "label": "Frame rate",
+      "group": "Display",
+      "help": "The game runs at 30. 60 and 120 draw frames in between for smoother motion. 120 is for 120 Hz screens.",
+      "choices": [
+        { "label": "30 (original)", "set": { "video/interp": "0" } },
+        { "label": "60", "set": { "video/interp": "1" } },
+        { "label": "120 (experimental)", "set": { "video/interp": "2" } }
+      ],
+      "defaults": { "video/interp": "1" }
+    },
+    {
+      "id": "vsync",
+      "label": "V-sync",
+      "group": "Display",
+      "help": "Waits for the screen's refresh to avoid tearing.",
+      "choices": [
+        { "label": "Off", "set": { "video/vsync": "0" } },
+        { "label": "On", "set": { "video/vsync": "1" } }
+      ],
+      "defaults": { "video/vsync": "0" }
+    },
+    {
+      "id": "fps_counter",
+      "label": "Frame counter",
+      "group": "Display",
+      "choices": [
+        { "label": "Off", "set": { "video/show_fps": "0" } },
+        { "label": "On", "set": { "video/show_fps": "1" } }
+      ],
+      "defaults": { "video/show_fps": "0" }
+    },
+    {
+      "id": "fog",
+      "label": "Fog",
+      "group": "Picture quality",
+      "help": "Original keeps the game's fog. Light shortens it. Off removes it.",
+      "choices": [
+        { "label": "Original", "set": { "video/fog": "original" } },
+        { "label": "Light", "set": { "video/fog": "light" } },
+        { "label": "Off", "set": { "video/fog": "off" } }
+      ],
+      "defaults": { "video/fog": "original" }
+    },
+    {
+      "id": "draw_distance",
+      "label": "Draw distance",
+      "group": "Picture quality",
+      "help": "Full draws the whole terrain. Up to the fog stops where the fog hides it, which is lighter on weak GPUs.",
+      "advanced": true,
+      "choices": [
+        { "label": "Full", "set": { "video/draw_distance": "full" } },
+        { "label": "Up to the fog", "set": { "video/draw_distance": "fog" } }
+      ],
+      "defaults": { "video/draw_distance": "full" }
+    },
+    {
+      "id": "msaa",
+      "label": "Anti-aliasing",
+      "group": "Picture quality",
+      "choices": [
+        { "label": "Off", "set": { "video/msaa": "1" } },
+        { "label": "MSAA 4x", "set": { "video/msaa": "4" } },
+        { "label": "MSAA 8x", "set": { "video/msaa": "8" } }
+      ],
+      "defaults": { "video/msaa": "1" }
+    },
+    {
+      "id": "render_scale",
+      "label": "Render scale",
+      "group": "Picture quality",
+      "help": "Auto draws at your screen's resolution. 1x to 4x are multiples of the game's 480 lines.",
+      "advanced": true,
+      "choices": [
+        { "label": "Auto", "set": { "video/render_scale": "0" } },
+        { "label": "1x", "set": { "video/render_scale": "1" } },
+        { "label": "2x", "set": { "video/render_scale": "2" } },
+        { "label": "3x", "set": { "video/render_scale": "3" } },
+        { "label": "4x", "set": { "video/render_scale": "4" } }
+      ],
+      "defaults": { "video/render_scale": "0" }
+    },
+    {
+      "id": "windowed",
+      "label": "Window",
+      "group": "Display",
+      "help": "Windows only.",
+      "advanced": true,
+      "choices": [
+        { "label": "Fullscreen", "set": { "video/windowed": "0" } },
+        { "label": "Window", "set": { "video/windowed": "1" } }
+      ],
+      "defaults": { "video/windowed": "0" }
+    },
+    {
+      "id": "prompts",
+      "label": "Button prompts",
+      "group": "Controls",
+      "help": "How the game names the controller's buttons.",
+      "choices": [
+        { "label": "Auto", "set": { "controls/button_prompts": "auto" } },
+        { "label": "Xbox", "set": { "controls/button_prompts": "xbox" } },
+        { "label": "PlayStation 4", "set": { "controls/button_prompts": "ps4" } },
+        { "label": "PlayStation 5", "set": { "controls/button_prompts": "ps5" } },
+        { "label": "Switch", "set": { "controls/button_prompts": "switch" } }
+      ],
+      "defaults": { "controls/button_prompts": "auto" }
+    },
+    {
+      "id": "intro",
+      "label": "Intro video",
+      "group": "Game",
+      "choices": [
+        { "label": "Play", "set": { "general/intro": "play" } },
+        { "label": "Skip", "set": { "general/intro": "skip" } }
+      ],
+      "defaults": { "general/intro": "play" }
+    },
+    {
+      "id": "start_menu",
+      "label": "Start menu",
+      "group": "Game",
+      "help": "Shows the project's start menu before the game. It holds the settings not listed here (controls, shaders, game files, subtitles and voices). Hold Back (F2) on the title screen to open it any time.",
+      "choices": [
+        { "label": "Show it", "set": { "general/start_menu": "1" } },
+        { "label": "Skip it", "set": { "general/start_menu": "0" } }
+      ],
+      "defaults": { "general/start_menu": "1" }
+    }
+  ],
+  "saves": [
+    "{data}/*.MCD",
+    "{data}/*.MCD.QUICKSAVE",
+    "{data}/Japanese/*.MCD",
+    "{data}/Japanese/*.MCD.QUICKSAVE"
+  ],
+  "folders": {
+    "game": [{ "path": "{data}" }],
+    "saves": [{ "path": "{data}" }],
+    "mods": [{ "path": "{data}/Modernization/textures" }],
+    "logs": [{ "path": "{data}/Modernization" }]
+  },
+  "actions": [
+    { "id": "saves", "label": "Saves", "help": "Your save files (DASH_*.MCD) are in this folder.", "open": "saves" },
+    { "id": "mods", "label": "Open Mods Folder", "help": "Texture replacements go in this folder.", "open": "mods" },
+    { "id": "logs", "label": "Logs", "help": "mml.log and prepare.log, to attach to a bug report.", "open": "logs" }
+  ],
+  "system": {
+    "windows": { "version": "10", "graphics": { "d3d11": "11_0" } },
+    "linux": { "glibc": "2.38", "graphics": { "vulkan": "1.1" } }
+  }
+}
