@@ -517,10 +517,85 @@ extern int g_interp_census, g_interp_tint, g_smooth_bg, g_blend_census;
 
 static void limiter_frame(void);
 
+/* [debug] van_log=1: the support car / van object of the Cardon Forest gate event (issue #29), logged
+ * whenever one of the fields its driving AI runs on changes. Object type 0x11 in the pool at
+ * 0x57098C (0x20 objects of 0x11C): +8 state, +9 phase, +A step, +0xFC waypoint, +0x44 speed,
+ * +0xEC / +0xF0 distance to the waypoint now / a frame ago, +0x14 position (s16 x y z). */
+static void van_log(void)
+{
+    static int on = -1;
+    static uint32_t prev[0x20][12];
+    int i;
+    if (on < 0)
+        on = GetPrivateProfileIntA("debug", "van_log", 0, g_ini);
+    if (!on)
+        return;
+    for (i = 0; i < 0x20; i++) {
+        uint32_t b = 0x57098Cu + 0x11Cu * (uint32_t)i;
+        uint32_t v[12];
+        if (!(GVAR(uint32_t, 0x77E73Cu) & (0x80000000u >> i)) || GVAR(uint8_t, b + 2) != 0x11)
+            continue;
+        v[0] = GVAR(uint8_t, b + 3);
+        v[1] = GVAR(uint8_t, b + 8);
+        v[2] = GVAR(uint8_t, b + 9);
+        v[3] = GVAR(uint8_t, b + 0xA);
+        v[4] = GVAR(uint8_t, b + 0xFC);
+        v[5] = GVAR(uint8_t, b + 0xFD);
+        v[6] = (uint16_t)GVAR(int16_t, b + 0x44);
+        v[7] = (uint32_t)GVAR(int32_t, b + 0xEC);
+        v[8] = (uint32_t)GVAR(int32_t, b + 0xF0);
+        v[9] = (uint16_t)GVAR(int16_t, b + 0x14);
+        v[10] = (uint16_t)GVAR(int16_t, b + 0x18);
+        v[11] = (uint16_t)GVAR(int16_t, b + 0x56);
+        if (memcmp(v, prev[i], sizeof v)) {
+            memcpy(prev[i], v, sizeof v);
+            log_printf("van[%d] f%u mode %u st %u ph %u step %u wp %u wait %u speed %d dist %d prev %d pos %d,%d head %d",
+                       i, (unsigned)g_frames, v[0], v[1], v[2], v[3], v[4], v[5], (int)(int16_t)v[6],
+                       (int)v[7], (int)v[8], (int)(int16_t)v[9], (int)(int16_t)v[10], (int)(int16_t)v[11]);
+        }
+    }
+}
+
+/* The Cardon Forest gate (issue #29): the support car backs up for a run-up, waits 60 frames, then
+ * drives at the gate. Its driving (FUN_004D01C0, object type 0x11 in the pool at 0x57098C) counts a
+ * waypoint as passed when the distance to it grew since the last frame (+0xF0 < +0xEC). Starting
+ * from a stand still its first steps are only a couple of units, and the game's position rounding
+ * (FUN_004DD57B, which rounds a negative fraction the wrong way) can make the whole-number
+ * position, and so the distance, grow by one at that first step. Then the car "passes" waypoint 12
+ * at speed 15, skips the run-up (wp 13 is the ram, which lasts while its speed lasts) and the event
+ * ends without the gate breaking. Whether it happens depends on where the car stops, so it came
+ * and went; a quick save keeps it. Here: when a car just moved on to waypoint 13 slower than a
+ * real run-up could be, it goes back to driving at waypoint 12 (the sound the pass played is the
+ * only trace). A genuine pass is at speed 1000, nowhere near the limit. */
+#define VAN_MIN_RAM_SPEED 100
+static void van_fix(void)
+{
+    int i;
+    for (i = 0; i < 0x20; i++) {
+        uint32_t b = 0x57098Cu + 0x11Cu * (uint32_t)i;
+        int sp;
+        if (!(GVAR(uint32_t, 0x77E73Cu) & (0x80000000u >> i)) || GVAR(uint8_t, b + 2) != 0x11)
+            continue;
+        sp = GVAR(int16_t, b + 0x44);
+        if (GVAR(uint8_t, b + 0xFC) == 13 && GVAR(uint8_t, b + 8) == 1 && GVAR(uint8_t, b + 9) == 3 &&
+            sp > 0 && sp < VAN_MIN_RAM_SPEED) {
+            static int logged;
+            GVAR(uint8_t, b + 0xFC) = 12;
+            GVAR(uint8_t, b + 9) = 1;
+            GVAR(int16_t, b + 0x4C) = 0xF;
+            GVAR(int32_t, b + 0xEC) = GVAR(int32_t, b + 0xF0);
+            if (logged++ < 8)
+                log_printf("van: passed waypoint 12 at speed %d (a rounding step): back to its run-up", sp);
+        }
+    }
+}
+
 /* once per frame, right before the display list is walked */
 static void on_frame(regs_t *r)
 {
     (void)r;
+    van_log();
+    van_fix();
     {   /* [debug] sampler=1: where the game thread spends its time */
         static int started;
         if (!started) {
