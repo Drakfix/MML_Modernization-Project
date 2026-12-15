@@ -1,4 +1,14 @@
-# Mega Man Legends Modernization Project
+<p align="center">
+  <img src="art/icon/android_432.png" alt="Mega Man Legends Modernization Project logo" width="160">
+</p>
+
+<h1 align="center">Mega Man Legends Modernization Project</h1>
+
+<p align="center">
+  <a href="https://recomplauncher.com/game/mml-modernization-project"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+</p>
+
+https://github.com/user-attachments/assets/22fb5782-7eae-485a-ae4f-bc2d960174fd
 
 A modernization project for the 2001 PC port of Mega Man Legends, for Windows and Android, with
 an experimental Linux version. It replaces the game's renderer, input and timing with modern
@@ -13,7 +23,7 @@ copy.
 [release notes](../../releases). The 0.1 releases are kept on the
 [`legacy-0.1`](../../tree/legacy-0.1) branch and are no longer maintained.
 
-<a href="https://recomplauncher.com/game/mml-modernization-project"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+## Download
 
 | Platform | Download | Install |
 |----------|----------|---------|
@@ -21,8 +31,65 @@ copy.
 | Android 9 or newer | `MML-<version>-android-arm64.apk` | [Android](#installation-on-android), [RecompLauncher](#installation-with-recomplauncher) |
 | Linux (experimental) | `mml-linux-<version>-x86_64.tar.gz` | [Linux](#installation-on-linux-experimental), [RecompLauncher](#installation-with-recomplauncher) |
 
+## Screenshots
+
+**60 fps.** The same recording at 30 fps on the left, as in the original, and 60 fps on the
+right. The game still runs at 30 and the renderer draws a frame in between.
+
+https://github.com/user-attachments/assets/fb09b2bd-8df2-4b71-be05-b0ba29e5be6a
+
+**Widescreen.** The same spot outside City Hall with the original 4:3 picture (left) and
+**Fill screen** (right). The 3D view gains width on the sides.
+
+<p>
+  <img src="art/readme/screens/widescreen-4-3.jpg" alt="Outside City Hall in the original 4:3 picture" width="42%">
+  <img src="art/readme/screens/widescreen-fill.jpg" alt="The same spot with Fill screen at 16:9" width="56%">
+</p>
+
+**Fog.** The original fog (left) and fog turned off (right), with the terrain drawn twice as far
+as in the original.
+
+<p>
+  <img src="art/readme/screens/fog-original.jpg" alt="Outside City Hall with the original fog" width="49%">
+  <img src="art/readme/screens/fog-off.jpg" alt="The same spot with fog turned off" width="49%">
+</p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="art/readme/screens/shooter-ruins.jpg" alt="Shooter combat style hitting a Reaverbot in the ruins"><br>
+      <b>Shooter combat style</b>: the camera stays over the shoulder and shots go to the crosshair.
+    </td>
+    <td width="50%" valign="top">
+      <img src="art/readme/screens/boat-shooting.jpg" alt="A boat shooting section with the crosshair, at Lake Jyun"><br>
+      <b>Boat shooting sections</b> with the modern controls, a crosshair and zoom on LT.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="art/readme/screens/crt-shader.jpg" alt="A CRT shader preset on the Boat Shop docks, at full size"><br>
+      <b>RetroArch shader presets</b> on every platform. Here crt-guest-advanced, at full size.
+    </td>
+    <td width="50%" valign="top">
+      <img src="art/readme/screens/settings-menu.jpg" alt="The in-game settings menu over Downtown"><br>
+      <b>In-game settings</b> (F1, or Back + Start). Changes apply while you play.
+    </td>
+  </tr>
+</table>
+
+**Adventure combat style.** Lock on, move around the target while shooting, and dodge roll in
+any direction.
+
+https://github.com/user-attachments/assets/70428cda-d69b-431c-88dd-ace83f477c9a
+
+![The start menu on its Display page](art/readme/screens/start-menu.jpg)
+
+The start menu opens before the game, with every setting, the game import and the updates.
+
 ## Contents
 
+- [Download](#download)
+- [Screenshots](#screenshots)
 - [Features](#features)
 - [Requirements](#requirements)
 - [Installation on Windows](#installation-on-windows)
