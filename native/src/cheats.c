@@ -7,7 +7,15 @@
  *     the old [debug] switches.
  *   - Everything else runs in cheats_tick, called from that same per-frame hook.
  * Nothing runs unless [cheats] enabled=1 (the "Cheat menu" setting, which shows a warning when it is turned
- * on): the individual cheats are remembered in mml.ini but dormant while the menu is off.
+ * on), and then only inside a game.
+ *
+ * The switches belong to the save, not to mml.ini: they are kept in eight bytes at 0x5F8910, in an area from
+ * 0x5F88D8 that the game saves (FUN_0042AE02), restores on a load (FUN_004A921D) and never uses; a New Game
+ * zeroes 0x5F88D8 .. 0x5F8917. So loading a save brings its own switches (none for a save that never had a
+ * cheat), saving to another slot and quick saving carry them along, and the unmodified game reads past them.
+ *   +0 'C', +1 'H'   present once a cheat has been used in this game: the save is marked from then on
+ *   +2               the toggles, one bit each (T_ONE_HIT ...)
+ *   +3               the refractor multiplier, 1..4
  *
  * Where the data is (RE-notes 7.88):
  *   player +0x6E hp, +0xB0 maximum hp (u16)
@@ -56,6 +64,7 @@
 #define G_CHEST_LEVEL    0x5F84D0u   /* u8: the 0x53A upgrade as worn (0 = not worn, else its level) */
 #define G_CANTEEN        0x77E800u   /* u8 content, u8 capacity */
 #define CANTEEN_MAX      10
+#define G_SAVE_CHEATS    0x5F8910u   /* see the top of this file */
 #define PL_HP            0x6Eu
 #define PL_HP_MAX        0xB0u
 /* A pickup pays at most 200 (a shard on Easy); a rain of them in one frame stays far below this. Anything
@@ -91,11 +100,56 @@ static const cheat_row ROWS[] = {
 #define N_ROWS ((int)(sizeof ROWS / sizeof ROWS[0]))
 
 static char g_ini[MAX_PATH];
-static int g_on;
-static int g_val[N_STATE];   /* toggles 0 / 1; the multiplier is 1..4 */
-static const char *const KEYS[N_STATE] = { "one_hit", "infinite_health", "infinite_energy", "max_specials",
-                                           "refractor_multiplier" };
+static int g_on;                     /* the "Cheat menu" setting */
+static int g_live;                   /* the game has run a frame of play in this process: until then its memory
+                                        isn't to be read (the start menu runs with no game loaded at all) */
+static int g_hooks;                  /* what lockon.c was last told: bit 0 one-hit kills, bit 1 infinite health */
+static uint32_t g_wallet_prev;       /* the wallet last frame, for the multiplier */
+static int g_wallet_known;
 static char g_msg[160];
+
+int cheats_in_game(void)
+{
+    return g_live && GVAR(uint8_t, G_GAME_STATE) == 5 && GVAR(uint16_t, G_PLAYER + PL_HP_MAX) != 0;
+}
+
+int cheats_save_marked(void)
+{
+    return cheats_in_game() && GVAR(uint8_t, G_SAVE_CHEATS) == 'C' && GVAR(uint8_t, G_SAVE_CHEATS + 1) == 'H';
+}
+
+/* switch s of the game being played: a toggle 0 / 1, the multiplier 1..4 */
+static int value(int s)
+{
+    int v;
+    if (!cheats_save_marked())
+        return s == T_MULT ? 1 : 0;
+    if (s != T_MULT)
+        return (GVAR(uint8_t, G_SAVE_CHEATS + 2) >> s) & 1;
+    v = GVAR(uint8_t, G_SAVE_CHEATS + 3);
+    return v >= 1 && v <= 4 ? v : 1;
+}
+
+static void mark_save(void)
+{
+    if (cheats_save_marked())
+        return;
+    GVAR(uint8_t, G_SAVE_CHEATS) = 'C';
+    GVAR(uint8_t, G_SAVE_CHEATS + 1) = 'H';
+    GVAR(uint8_t, G_SAVE_CHEATS + 2) = 0;
+    GVAR(uint8_t, G_SAVE_CHEATS + 3) = 1;
+}
+
+static void set_value(int s, int v)
+{
+    mark_save();
+    if (s == T_MULT)
+        GVAR(uint8_t, G_SAVE_CHEATS + 3) = (uint8_t)v;
+    else if (v)
+        GVAR(uint8_t, G_SAVE_CHEATS + 2) |= (uint8_t)(1u << s);
+    else
+        GVAR(uint8_t, G_SAVE_CHEATS + 2) &= (uint8_t)~(1u << s);
+}
 
 /* which state a row is: the rows that are neither a heading nor an action, in order */
 static int row_state(int i)
@@ -124,26 +178,20 @@ static void apply_hooks(void)
 {
     /* the two that lockon.c carries out inside the game's hit checks (its third, the buster's stats, stays off:
      * Max Buster is now a part you are handed, not something done to Mega Man) */
-    lockon_debug_damage(g_on && g_val[T_ONE_HIT], g_on && g_val[T_HEALTH], 0);
+    int want = g_on ? value(T_ONE_HIT) | value(T_HEALTH) << 1 : 0;
+    if (want == g_hooks)
+        return;
+    g_hooks = want;
+    lockon_debug_damage(want & 1, want >> 1, 0);
 }
 
 void cheats_load(const char *ini)
 {
-    int i;
     strcpy_s(g_ini, sizeof g_ini, ini);
     g_on = GetPrivateProfileIntA("cheats", "enabled", 0, ini) != 0;
-    for (i = 0; i < N_STATE; i++)
-        g_val[i] = GetPrivateProfileIntA("cheats", KEYS[i], i == T_MULT ? 1 : 0, ini);
-    if (g_val[T_MULT] < 1 || g_val[T_MULT] > 4)
-        g_val[T_MULT] = 1;
-    for (i = 0; i < N_STATE; i++)
-        if (i != T_MULT && g_val[i])
-            g_val[i] = 1;
     apply_hooks();
     if (g_on)
-        log_printf("cheats: the cheat menu is on (one_hit=%d health=%d energy=%d specials=%d refractors x%d)",
-                   g_val[T_ONE_HIT], g_val[T_HEALTH], g_val[T_ENERGY], g_val[T_SPECIALS],
-                   g_val[T_MULT]);
+        log_printf("cheats: the cheat menu is on");
 }
 
 void cheats_set_enabled(int on)
@@ -154,48 +202,32 @@ void cheats_set_enabled(int on)
     log_printf("cheats: the cheat menu is %s", g_on ? "on" : "off");
 }
 
-int cheats_any_on(void)
+void cheats_frame(void)
 {
-    int i;
-    if (!g_on)
-        return 0;
-    for (i = 0; i < N_STATE; i++)
-        if (g_val[i] > (i == T_MULT ? 1 : 0))
-            return 1;
-    return 0;
+    apply_hooks();
+    if (!cheats_in_game())
+        g_wallet_known = 0;   /* the next game's wallet isn't a gain */
 }
 
 int cheats_value(int i)
 {
     if (ROWS[i].kind == CHR_TOGGLE)
-        return g_val[row_state(i)];
+        return value(row_state(i));
     if (ROWS[i].kind == CHR_CHOICE)
-        return g_val[row_state(i)] - 1;
+        return value(row_state(i)) - 1;
     return 0;
 }
 
 void cheats_value_text(int i, char *out, size_t n)
 {
     if (ROWS[i].kind == CHR_TOGGLE)
-        strcpy_s(out, n, g_val[row_state(i)] ? "On" : "Off");
-    else if (ROWS[i].kind == CHR_CHOICE && g_val[row_state(i)] == 1)
+        strcpy_s(out, n, value(row_state(i)) ? "On" : "Off");
+    else if (ROWS[i].kind == CHR_CHOICE && value(row_state(i)) == 1)
         strcpy_s(out, n, "Off");
     else if (ROWS[i].kind == CHR_CHOICE)
-        _snprintf_s(out, n, _TRUNCATE, "x%d", g_val[row_state(i)]);
+        _snprintf_s(out, n, _TRUNCATE, "x%d", value(row_state(i)));
     else
         out[0] = 0;
-}
-
-static int in_game(void)
-{
-    return GVAR(uint8_t, G_GAME_STATE) == 5 && GVAR(uint16_t, G_PLAYER + PL_HP_MAX) != 0;
-}
-
-static void write_state(int s)
-{
-    char b[16];
-    _snprintf_s(b, sizeof b, _TRUNCATE, "%d", g_val[s]);
-    WritePrivateProfileStringA("cheats", KEYS[s], b, g_ini);
 }
 
 static int flag_get(uint32_t f)
@@ -256,8 +288,9 @@ static int flag_give(uint32_t f)
 
 static const char *run_action(int a)
 {
-    if (!in_game())
-        return "Start playing first: this works on the game you are in";
+    if (!cheats_in_game())
+        return "Load a game first";
+    mark_save();
     if (a == A_HEAL) {
         GVAR(uint16_t, G_PLAYER + PL_HP) = GVAR(uint16_t, G_PLAYER + PL_HP_MAX);
         return "Life gauge full";
@@ -309,12 +342,13 @@ const char *cheats_change(int i, int dir)
         return dir > 0 ? run_action(row_action(i)) : NULL;
     if (ROWS[i].kind == CHR_SECTION)
         return NULL;
+    if (!cheats_in_game())
+        return "Load a game first";
     s = row_state(i);
     if (ROWS[i].kind == CHR_TOGGLE)
-        g_val[s] = !g_val[s];
+        set_value(s, !value(s));
     else
-        g_val[s] = (g_val[s] - 1 + (dir > 0 ? 1 : 3)) % 4 + 1;
-    write_state(s);
+        set_value(s, (value(s) - 1 + (dir > 0 ? 1 : 3)) % 4 + 1);
     apply_hooks();
     return NULL;
 }
@@ -322,16 +356,15 @@ const char *cheats_change(int i, int dir)
 /* the multiplier: the wallet grew by a pickup's worth since the last frame, so pay the rest */
 static void refractors(void)
 {
-    static uint32_t prev;
-    static int have;
     uint32_t cur = GVAR(uint32_t, G_WALLET);
-    if (g_val[T_MULT] > 1 && have && cur > prev && cur - prev <= MULT_MAX_STEP) {
-        uint64_t more = (uint64_t)(cur - prev) * (uint32_t)(g_val[T_MULT] - 1) + cur;
+    int mult = value(T_MULT);
+    if (mult > 1 && g_wallet_known && cur > g_wallet_prev && cur - g_wallet_prev <= MULT_MAX_STEP) {
+        uint64_t more = (uint64_t)(cur - g_wallet_prev) * (uint32_t)(mult - 1) + cur;
         cur = more > WALLET_MAX ? WALLET_MAX : (uint32_t)more;
         GVAR(uint32_t, G_WALLET) = cur;
     }
-    prev = cur;
-    have = 1;
+    g_wallet_prev = cur;
+    g_wallet_known = 1;
 }
 
 /* the top level of stat k of weapon w: the upgrades the cost table has a price for */
@@ -349,13 +382,13 @@ static void specials(void)
     int w, k;
     for (w = W_FIRST; w <= W_LAST; w++) {
         uint32_t rec = G_WEAPONS + 8u * (uint32_t)w;
-        if (g_val[T_SPECIALS])
+        if (value(T_SPECIALS))
             for (k = 0; k < 5; k++) {
                 int top = top_level(w, k);
                 if (top > (int)GVAR(uint8_t, rec + (uint32_t)k))
                     GVAR(uint8_t, rec + (uint32_t)k) = (uint8_t)top;
             }
-        if (g_val[T_ENERGY]) {   /* the most this weapon holds at its energy level */
+        if (value(T_ENERGY)) {   /* the most this weapon holds at its energy level */
             uint32_t table = GVAR(uint32_t, G_WEAPON_ENERGY + 4u * (uint32_t)w);
             uint32_t lvl = GVAR(uint8_t, rec + 1) & 7u;
             uint16_t most;
@@ -370,16 +403,16 @@ static void specials(void)
 
 void cheats_tick(void)
 {
-    if (!g_on || GVAR(uint8_t, G_GAME_STATE) != 5)
+    g_live = 1;
+    apply_hooks();   /* (first: a save loaded this frame brings its own switches) */
+    if (!g_on || !cheats_in_game())
         return;
-    if (!in_game())
-        return;
-    if (g_val[T_HEALTH]) {
+    if (value(T_HEALTH)) {
         uint16_t hp = GVAR(uint16_t, G_PLAYER + PL_HP);
         if (hp)   /* (a dead Mega Man stays dead) */
             GVAR(uint16_t, G_PLAYER + PL_HP) = GVAR(uint16_t, G_PLAYER + PL_HP_MAX);
     }
-    if (g_val[T_SPECIALS] || g_val[T_ENERGY])
+    if (value(T_SPECIALS) || value(T_ENERGY))
         specials();
     refractors();
 }

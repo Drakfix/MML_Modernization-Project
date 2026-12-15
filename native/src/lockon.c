@@ -253,8 +253,8 @@ static void on_target_store(regs_t *r)
     int k = -1, sw;
     homing_frame();   /* (the shots this frame were just spawned) */
     debug_buster();
+    cheats_tick();   /* (before debug_damage: it sets which of its switches are on) */
     debug_damage();
-    cheats_tick();
     collect();   /* every frame: camera aim's view ray hits these too (lockon_volumes) */
     g_nvol = g_ncand;
     for (k = 0; k < g_ncand; k++) {

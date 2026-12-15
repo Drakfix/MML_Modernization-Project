@@ -163,7 +163,7 @@ static const char *const GAME_PAGES[] = { "VIDEO", "PICTURE", "CONTROLS", "COMBA
 #define LOCKCAM_HELP "Over the shoulder: aiming looks past Mega Man's shoulder, at the locked enemy or the horizon, and he keeps moving. " PT_R3 " swaps sides."
 
 #define CHEATS_HELP "A menu of cheats of its own, apart from these settings: infinite health and energy, one-hit " \
-    "kills, every item unlocked, a refractor multiplier and more. It opens while you play with F3, or " PT_BACK " + " PT_LB \
+    "kills, every item unlocked, a refractor multiplier and more. With a game loaded it opens with F3, or " PT_BACK " + " PT_LB \
     " on a controller. Cheats can break the game: play with them at your own risk."
 
 static const item g_game_items[] = {
@@ -1154,6 +1154,8 @@ static int nearest_index(const int *list, int n, int v)
 }
 
 static void change_item(const item *it, int dir);
+static void cheat_warn_open(void);
+static void cheat_panel_close(void);
 
 static void change(int kind, int dir)
 {
@@ -1166,8 +1168,6 @@ static void change(int kind, int dir)
     case IT_SHADER:
         /* -1 = off, then every preset found */
         M.shader = M.npresets ? cycle(M.shader + 1, M.npresets + 1, dir) - 1 : -1;
-static void cheat_warn_open(void);
-static void cheat_panel_close(void);
         M.shader_custom[0] = 0;
         break;
     case IT_SHADER_RES: M.shader_game_res = !M.shader_game_res; break;
@@ -1304,6 +1304,15 @@ static void change_item(const item *it, int dir)
         }
         return;
     }
+    if (it->kind == IT_CHEATS) {   /* off -> on asks first (the warning); on -> off at once */
+        if (cheats_enabled()) {
+            cheats_set_enabled(0);
+            cheat_panel_close();
+        } else {
+            cheat_warn_open();
+        }
+        return;
+    }
     if (it->kind == IT_UP_VERSION || it->kind == IT_UP_LATEST)
         return;
     if (it->kind == IT_UP_ACTION) {
@@ -1316,15 +1325,6 @@ static void change_item(const item *it, int dir)
             update_check_begin();
         }
         M.up_started = 1;
-    if (it->kind == IT_CHEATS) {   /* off -> on asks first (the warning); on -> off at once */
-        if (cheats_enabled()) {
-            cheats_set_enabled(0);
-            cheat_panel_close();
-        } else {
-            cheat_warn_open();
-        }
-        return;
-    }
         return;
     }
     if (it->kind == IT_KEY) {
@@ -1363,6 +1363,7 @@ static void value_text(int kind, char *out, size_t n)
                          : M.fps ? "60 fps (interpolated)" : "30 fps (original)");
         break;
     case IT_SHOWFPS: strcpy_s(out, n, M.showfps ? "On" : "Off"); break;
+    case IT_CHEATS: strcpy_s(out, n, cheats_enabled() ? "On" : "Off"); break;
     case IT_VSYNC: strcpy_s(out, n, M.vsync ? "On" : "Off"); break;
     case IT_RES: strcpy_s(out, n, RES[M.res]); break;
     case IT_MSAA: strcpy_s(out, n, M.msaa > 1 ? (M.msaa == 4 ? "MSAA 4x" : "MSAA 8x") : "Off"); break;
@@ -1375,7 +1376,6 @@ static void value_text(int kind, char *out, size_t n)
         strcpy_s(out, n, b ? b + 1 : p);
         if (strlen(out) > 7)
             out[strlen(out) - 7] = 0;   /* drop .slangp */
-    case IT_CHEATS: strcpy_s(out, n, cheats_enabled() ? "On" : "Off"); break;
         break;
     }
     case IT_SHADER_RES: strcpy_s(out, n, M.shader_game_res ? "Native (480p)" : "Output"); break;
@@ -1503,6 +1503,7 @@ static int toggle_state(int kind)
     case IT_GF_JP: return gf_busy() && M.gf_jp == (kind == IT_GF_JP) ? -1 : M.gf_ready[kind == IT_GF_JP];
     case IT_GF_SUBS: return M.tk_state == TASK_RUNNING && M.tk_kind == kind ? -1 : M.subs_there ? M.subs_on : 0;
     case IT_GF_VOICES: return M.tk_state == TASK_RUNNING && M.tk_kind == kind ? -1 : M.voices_built && M.voices_jp;
+    case IT_CHEATS: return cheats_enabled();
     case IT_VSYNC: return M.vsync;
     case IT_SHOWFPS: return M.showfps;
     case IT_HDTEX: return M.hdtex;
@@ -1515,7 +1516,6 @@ static int toggle_state(int kind)
 static int gauge(int kind, int *total)
 {
     switch (kind) {
-    case IT_CHEATS: return cheats_enabled();
     case IT_CAMSPEED: *total = 6; return M.cam_speed + 1;
     case IT_MOUSE: *total = 5; return M.mouse;
     case IT_TRANSITION: *total = 3; return M.trans;
@@ -2152,6 +2152,7 @@ static void draw_start(int w, int h, float u, double t, float dt)
 
 static void draw_welcome(int w, int h);
 static void draw_onboard(int w, int h);
+static void draw_cheats(int w, int h);
 static void draw_menu(void *user, int w, int h);
 
 static void draw(void *user, int w, int h)
@@ -2161,10 +2162,10 @@ static void draw(void *user, int w, int h)
         draw_welcome(w, h);
     else if (M.start && M.onboard && M.shown > 0)
         draw_onboard(w, h);
+    draw_cheats(w, h);
 }
 
 static void draw_menu(void *user, int w, int h)
-static void draw_cheats(int w, int h);
 {
     float u, pad, pw, ph, x, y, cut, rowh, head_h, tab_h, help_h, foot_h, rows_y, slide, dt;
     int list[MAX_ITEMS], n, i, maxrows = 0, fit;
@@ -2174,7 +2175,6 @@ static void draw_cheats(int w, int h);
     if (dt > 0.1f)
         dt = 0.1f;
     M.last_draw = t;
-    draw_cheats(w, h);
     /* open/close animation */
     if (M.open)
         M.shown = M.shown + dt / 0.18f > 1 ? 1 : M.shown + dt / 0.18f;
@@ -2516,6 +2516,7 @@ static int read_keys(WORD *buttons)
         if (p.wButtons & BTN_B) k |= K_BACK;
         if (p.wButtons & BTN_LB) k |= K_PREV;
         if (p.wButtons & BTN_RB) k |= K_NEXT;
+        if ((p.wButtons & (BTN_BACK | BTN_LB | BTN_START)) == (BTN_BACK | BTN_LB)) k |= K_CHEATS;
         if ((p.wButtons & (BTN_BACK | BTN_START)) == (BTN_BACK | BTN_START)) k |= K_TOGGLE;
         else if (M.start && (p.wButtons & BTN_START)) k |= K_PLAY;
         else if (p.wButtons == BTN_BACK) k |= K_HOLD_MENU;
@@ -2528,7 +2529,6 @@ static int read_keys(WORD *buttons)
 #else
     {   /* (SDL keeps the keyboard's state only while its window has the focus) */
 #endif
-        if ((p.wButtons & (BTN_BACK | BTN_LB | BTN_START)) == (BTN_BACK | BTN_LB)) k |= K_CHEATS;
 #define KEY(vk) ((GetAsyncKeyState(vk) & 0x8000) != 0)
         if (KEY(VK_UP)) kb |= K_UP;
         if (KEY(VK_DOWN)) kb |= K_DOWN;
@@ -2540,6 +2540,7 @@ static int read_keys(WORD *buttons)
         if (KEY('Q') || KEY(VK_PRIOR)) kb |= K_PREV;
         if (KEY('E') || KEY(VK_NEXT)) kb |= K_NEXT;
         if (KEY(VK_F1)) kb |= K_TOGGLE;
+        if (KEY(VK_F3)) kb |= K_CHEATS;
         if (KEY(VK_F2)) kb |= K_HOLD_MENU;
         if (KEY(VK_F4)) kb |= K_HOLD_QUIT;
 #undef KEY
@@ -2552,7 +2553,6 @@ static int read_keys(WORD *buttons)
 
 /* a row the cursor can be on (section headings are not) */
 static int selectable(int item)
-        if (KEY(VK_F3)) kb |= K_CHEATS;
 {
     return g_items[item].kind != IT_SECTION;
 }
@@ -2895,18 +2895,6 @@ static void draw_onboard(int w, int h)
     ui_alpha = save;
 }
 
-int menu_pad_buttons(void)
-{
-    return M.ready ? M.pad_now : 0;
-}
-
-void menu_frame(void)
-{
-    WORD buttons;
-    int keys, pressed, dir = 0;
-    double t;
-    if (!M.ready)
-        return;
 /* ---- the cheat menu (cheats.h) ----
    Its own panel, apart from the settings: F3 or Back + LB opens it in play, once the "Cheat menu" setting is on.
    Turning that setting on shows a warning first (draw_cheat_warning); the panel repeats it at its foot. */
@@ -2924,8 +2912,8 @@ static const char CHEAT_WARNING[] =
     "Cheats change the game while you play, and they can break it. They can skip or lock story events, give "
     "you things the game doesn't expect you to have yet, leave a save impossible to finish or damage it.\n\n"
     "Back up your saves first, and play with cheats at your own risk.\n\n"
-    "Once on, the cheat menu opens while you play with F3, or " PT_BACK " + " PT_LB " on a controller. It has "
-    "its own window, apart from these settings.";
+    "Once on, load a game and open the cheat menu with F3, or " PT_BACK " + " PT_LB " on a controller. The "
+    "cheats you turn on belong to that save: your other saves don't get them.";
 
 static void cheat_set_open(int open)
 {
@@ -3134,7 +3122,7 @@ static void draw_cheat_panel(int w, int h, float u, double t, float dt)
             float step = sh * 1.6f, sxx;
             for (sxx = sx0; sxx + step <= sx1; sxx += step)
                 ui_slant(sxx, sy, step * 0.5f, sh, sh, COL_YELLOW, COL_YELLOW_LO);
-            ui_text(sx0, by + u * 0.05f, "kept in mml.ini", COL_DIM, 0.58f);
+            ui_text(sx0, by + u * 0.05f, "kept in this save", COL_DIM, 0.58f);
         }
     }
     rows_y = y + head_h + u * 0.5f;
@@ -3330,13 +3318,29 @@ static void draw_cheats(int w, int h)
     last = t;
     draw_cheat_panel(w, h, u, t, dt);
     draw_cheat_warning(w, h, u, t, dt);
-    if (!M.start && !CH.open && cheats_any_on()) {   /* a reminder, small, in the top right corner */
+    /* a reminder, small, in the top right corner: only in a game that has had a cheat used in it */
+    if (!M.start && !CH.open && cheats_enabled() && cheats_save_marked()) {
         float sc = 0.55f, tw = gfx_ui_font_width(UI_FONT_BODY, "CHEATS ON", sc);
         ui_alpha = 0.8f;
         ui_text((float)w - u * 0.6f - tw, u * 0.5f, "CHEATS ON", COL_WARN, sc);
     }
 }
 
+int menu_pad_buttons(void)
+{
+    return M.ready ? M.pad_now : 0;
+}
+
+void menu_frame(void)
+{
+    WORD buttons;
+    int keys, pressed, dir = 0;
+    double t;
+    if (!M.ready)
+        return;
+    cheats_frame();
+    if (CH.open && !cheats_in_game())   /* the game it belonged to is gone (back to the title) */
+        cheat_set_open(0);
     keys = read_keys(&buttons);
     M.pad_now = buttons;
     pressed = keys & ~M.prev_keys;
@@ -3347,6 +3351,10 @@ static void draw_cheats(int w, int h)
     }
     if (M.block && !keys && !buttons)
         M.block = 0;
+    if (CH.warn || CH.open) {   /* the cheat menu (or its warning) has the controls */
+        cheat_input(keys, pressed, buttons);
+        return;
+    }
     if (M.start) {
         if (gf_busy()) {   /* the import goes on */
             char line[200], d[MAX_PATH];
@@ -3359,10 +3367,6 @@ static void draw_cheats(int w, int h)
                 strcpy_s(M.gf_line, sizeof M.gf_line, line);
             if (st == IMPORT_DONE) {
                 M.gf_state = IMPORT_IDLE;
-    if (CH.warn || CH.open) {   /* the cheat menu (or its warning) has the controls */
-        cheat_input(keys, pressed, buttons);
-        return;
-    }
                 strcpy_s(M.gf_line, sizeof M.gf_line, "Checking the game...");
                 gamefiles_dir(M.game_dir, M.gf_jp, d, sizeof d);
                 if (gamefiles_finish(d, line, sizeof line)) {
@@ -3484,6 +3488,12 @@ static void draw_cheats(int w, int h)
         set_open(!M.open);
         return;
     }
+    if ((pressed & K_CHEATS) && !M.start && cheats_enabled() && cheats_in_game()) {
+        if (M.open)
+            set_open(0);
+        cheat_set_open(1);
+        return;
+    }
     if (!M.open) {
         M.hold_kind = 0;
         M.hold_ready = 0;
@@ -3496,12 +3506,6 @@ static void draw_cheats(int w, int h)
         if (!h || !M.hold_ready) {
             M.hold_kind = 0;
         } else if (M.hold_kind != h) {
-    if ((pressed & K_CHEATS) && !M.start && cheats_enabled()) {
-        if (M.open)
-            set_open(0);
-        cheat_set_open(1);
-        return;
-    }
             M.hold_kind = h;
             M.hold_since = now_s();
         } else if (now_s() - M.hold_since >= HOLD_S) {
@@ -3575,6 +3579,7 @@ static void chord(unsigned short *buttons, WORD which)
 void menu_filter_buttons(unsigned short *buttons)
 {
     const WORD HELD = BTN_BACK | BTN_START, MENU = BTN_BACK | BTN_START, SAVE = BTN_BACK | BTN_RB;
+    const WORD CHEAT = BTN_BACK | BTN_LB;   /* the cheat menu (only with the Cheat menu setting on) */
     WORD cur, newly;
     if (!M.ready)
         return;
@@ -3587,10 +3592,13 @@ void menu_filter_buttons(unsigned short *buttons)
             F.swallow = 0;
         *buttons &= (WORD)~sw;
         return;
-    const WORD CHEAT = BTN_BACK | BTN_LB;   /* the cheat menu (only with the Cheat menu setting on) */
     }
     if ((cur & MENU) == MENU) {   /* menu_frame sees it too and opens / closes the menu */
         chord(buttons, MENU);
+        return;
+    }
+    if ((cur & CHEAT) == CHEAT && !(cur & BTN_START) && cheats_enabled() && cheats_in_game()) {   /* menu_frame sees it too */
+        chord(buttons, CHEAT);
         return;
     }
     if ((cur & SAVE) == SAVE) {
@@ -3605,10 +3613,6 @@ void menu_filter_buttons(unsigned short *buttons)
                 *buttons &= (WORD)~F.pending;   /* still waiting for a partner */
             else
                 F.pending = 0;                  /* a plain hold: pass it on */
-    if ((cur & CHEAT) == CHEAT && !(cur & BTN_START) && cheats_enabled()) {   /* menu_frame sees it too */
-        chord(buttons, CHEAT);
-        return;
-    }
         } else {
             F.tap = F.pending;                  /* let go in time: replay it as a tap */
             F.tap_polls = 2;
@@ -3644,6 +3648,7 @@ static void load_values(const char *ini, const char *game_dir)
     strcpy_s(M.ini, sizeof M.ini, ini);
     strcpy_s(M.game_dir, sizeof M.game_dir, game_dir);
     pad_prompts_load(ini);
+    cheats_load(ini);   /* (the Cheat menu setting reads and writes this ini) */
     touch_load(ini);   /* (Android: the touch controls, from the start menu on) */
     M.fps = GetPrivateProfileIntA("video", "interp", 1, ini);
     if (M.fps < 0 || M.fps > 2)
@@ -3656,7 +3661,6 @@ static void load_values(const char *ini, const char *game_dir)
     M.msaa = GetPrivateProfileIntA("video", "msaa", 1, ini);
     if (M.msaa != 4 && M.msaa != 8)
         M.msaa = 1;
-    cheats_load(ini);   /* (the Cheat menu setting reads and writes this ini) */
     M.shader_game_res = GetPrivateProfileIntA("video", "shader_scale", 1, ini) != 0;
     M.nearest = GetPrivateProfileIntA("video", "nearest_upscale", 0, ini) != 0;
     M.texf = GetPrivateProfileIntA("video", "nearest_textures", 0, ini) ? TEXF_NEAREST
