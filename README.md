@@ -6,9 +6,10 @@
 
 <p align="center">
   <a href="https://recomplauncher.com/game/mml-modernization-project"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+  <a href="https://quiverlauncher.com/apps/mega-man-legends-mml-modernization-project"><img alt="Mega Man Legends Modernization Project on Quiver Launcher" src="art/readme/quiver-badge.png" height="48"></a>
 </p>
 
-https://github.com/user-attachments/assets/22fb5782-7eae-485a-ae4f-bc2d960174fd
+![Mega Man running at a Reaverbot boss inside a ruin, in widescreen](art/readme/screens/boss-fight.jpg)
 
 A modernization project for the 2001 PC port of Mega Man Legends, for Windows and Android, with
 an experimental Linux version. It replaces the game's renderer, input and timing with modern
@@ -31,12 +32,75 @@ copy.
 | Android 9 or newer | `MML-<version>-android-arm64.apk` | [Android](#installation-on-android), [RecompLauncher](#installation-with-recomplauncher) |
 | Linux (experimental) | `mml-linux-<version>-x86_64.tar.gz` | [Linux](#installation-on-linux-experimental), [RecompLauncher](#installation-with-recomplauncher) |
 
-## Screenshots
+## Features
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <img src="art/readme/thumbs/shooter.jpg" alt="Shooter combat style hitting a Reaverbot"><br>
+      <b>Shooter style</b><br>
+      <sub>Over the shoulder, free aim, crosshair.</sub>
+    </td>
+    <td width="33%" valign="top">
+      <img src="art/readme/thumbs/lockon.jpg" alt="Adventure combat style, shooting while locked on"><br>
+      <b>Adventure style</b><br>
+      <sub>Lock on and circle the target while firing.</sub>
+    </td>
+    <td width="33%" valign="top">
+      <img src="art/readme/thumbs/skates.jpg" alt="Jet Skates down an Uptown avenue"><br>
+      <b>Jet Skates on RB</b><br>
+      <sub>No start-up pause, analog speed, jumps.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <img src="art/readme/thumbs/boat.jpg" alt="A boat shooting section at Lake Jyun"><br>
+      <b>Boat sections</b><br>
+      <sub>Modern controls, crosshair, zoom on LT.</sub>
+    </td>
+    <td width="33%" valign="top">
+      <img src="art/readme/thumbs/textures.jpg" alt="Test HD textures on Mega Man and the Flutter"><br>
+      <b>HD texture packs</b><br>
+      <sub>Any texture, any size. Packs not included.</sub>
+    </td>
+    <td width="33%" valign="top">
+      <img src="art/readme/thumbs/crt.jpg" alt="A CRT shader preset at full size"><br>
+      <b>Shader presets</b><br>
+      <sub>RetroArch CRT and more, on every platform.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <img src="art/readme/thumbs/distance.jpg" alt="Outside City Hall with fog turned off"><br>
+      <b>Draw distance</b><br>
+      <sub>Terrain twice as far, fog reduced or off.</sub>
+    </td>
+    <td width="33%" valign="top">
+      <img src="art/readme/thumbs/settings.jpg" alt="The in-game settings menu over Downtown"><br>
+      <b>In-game settings</b><br>
+      <sub>F1 or Back + Start, applied while playing.</sub>
+    </td>
+    <td width="33%" valign="top">
+      <img src="art/readme/thumbs/startmenu.jpg" alt="The start menu on its Display page"><br>
+      <b>Start menu</b><br>
+      <sub>Every setting, the game import, updates.</sub>
+    </td>
+  </tr>
+  <!-- Languages tile (to add): art/readme/thumbs/subtitles.jpg (480x270)
+  <tr>
+    <td width="33%" valign="top">
+      <img src="art/readme/thumbs/subtitles.jpg" alt="A cutscene with English subtitles over the Japanese voices"><br>
+      <b>Rockman DASH and subtitles</b><br>
+      <sub>The Japanese version, English subtitles, Japanese voices.</sub>
+    </td>
+  </tr>
+  -->
+</table>
 
 **60 fps.** The same recording at 30 fps on the left, as in the original, and 60 fps on the
 right. The game still runs at 30 and the renderer draws a frame in between.
 
-https://github.com/user-attachments/assets/fb09b2bd-8df2-4b71-be05-b0ba29e5be6a
+https://github.com/user-attachments/assets/22fb5782-7eae-485a-ae4f-bc2d960174fd
 
 **Widescreen.** The same spot outside City Hall with the original 4:3 picture (left) and
 **Fill screen** (right). The 3D view gains width on the sides.
@@ -54,60 +118,27 @@ as in the original.
   <img src="art/readme/screens/fog-off.jpg" alt="The same spot with fog turned off" width="49%">
 </p>
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="art/readme/screens/shooter-ruins.jpg" alt="Shooter combat style hitting a Reaverbot in the ruins"><br>
-      <b>Shooter combat style</b>: the camera stays over the shoulder and shots go to the crosshair.
-    </td>
-    <td width="50%" valign="top">
-      <img src="art/readme/screens/boat-shooting.jpg" alt="A boat shooting section with the crosshair, at Lake Jyun"><br>
-      <b>Boat shooting sections</b> with the modern controls, a crosshair and zoom on LT.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="art/readme/screens/crt-shader.jpg" alt="A CRT shader preset on the Boat Shop docks, at full size"><br>
-      <b>RetroArch shader presets</b> on every platform. Here crt-guest-advanced, at full size.
-    </td>
-    <td width="50%" valign="top">
-      <img src="art/readme/screens/settings-menu.jpg" alt="The in-game settings menu over Downtown"><br>
-      <b>In-game settings</b> (F1, or Back + Start). Changes apply while you play.
-    </td>
-  </tr>
-</table>
+**HD texture packs.** The same frame with HD textures off (left) and on (right). Texture packs
+are not included with the project: the textures shown here are a test made for this comparison.
+See [Shaders, ReShade and texture packs](#shaders-reshade-and-texture-packs).
+
+<p>
+  <img src="art/readme/screens/hd-textures-off.jpg" alt="Mega Man and the Flutter with HD textures off" width="49%">
+  <img src="art/readme/screens/hd-textures-on.jpg" alt="The same frame with test HD textures on" width="49%">
+</p>
+
 
 **Adventure combat style.** Lock on, move around the target while shooting, and dodge roll in
 any direction.
 
 https://github.com/user-attachments/assets/70428cda-d69b-431c-88dd-ace83f477c9a
 
-![The start menu on its Display page](art/readme/screens/start-menu.jpg)
+**Jet Skates on RB.** Skate at once with no start-up pause, with analog speed and jumps.
 
-The start menu opens before the game, with every setting, the game import and the updates.
+https://github.com/user-attachments/assets/fb09b2bd-8df2-4b71-be05-b0ba29e5be6a
 
-## Contents
-
-- [Download](#download)
-- [Screenshots](#screenshots)
-- [Features](#features)
-- [Requirements](#requirements)
-- [Installation on Windows](#installation-on-windows)
-- [Installation on Android](#installation-on-android)
-- [Installation on Linux (experimental)](#installation-on-linux-experimental)
-- [Installation with RecompLauncher](#installation-with-recomplauncher)
-- [Controls](#controls)
-- [Settings](#settings)
-- [Shaders, ReShade and texture packs](#shaders-reshade-and-texture-packs)
-- [Uninstalling](#uninstalling)
-- [Known issues](#known-issues)
-- [Roadmap](#roadmap)
-- [Reporting bugs](#reporting-bugs)
-- [How it works](#how-it-works)
-- [Building from source](#building-from-source)
-- [Credits and licenses](#credits-and-licenses)
-
-## Features
+<details>
+<summary><b>Full feature list</b></summary>
 
 ### Graphics
 
@@ -197,6 +228,28 @@ The start menu opens before the game, with every setting, the game import and th
 
 The subtitles and the Japanese voices have not been checked through the whole game yet.
 
+</details>
+
+## Contents
+
+- [Download](#download)
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation on Windows](#installation-on-windows)
+- [Installation on Android](#installation-on-android)
+- [Installation on Linux (experimental)](#installation-on-linux-experimental)
+- [Installation with RecompLauncher](#installation-with-recomplauncher)
+- [Controls](#controls)
+- [Settings](#settings)
+- [Shaders, ReShade and texture packs](#shaders-reshade-and-texture-packs)
+- [Uninstalling](#uninstalling)
+- [Known issues](#known-issues)
+- [Roadmap](#roadmap)
+- [Reporting bugs](#reporting-bugs)
+- [How it works](#how-it-works)
+- [Building from source](#building-from-source)
+- [Credits and licenses](#credits-and-licenses)
+
 ## Requirements
 
 All platforms need your own copy of the **Mega Man Legends PC port** (2001 Capcom CD-ROM
@@ -210,6 +263,9 @@ hash, and only supported builds are patched.
 | Linux | x86-64 with glibc 2.38 or newer (SteamOS 3.5, Ubuntu 24.04, Fedora 39, Debian 13, current Arch), Vulkan 1.1 | About 2.5 GB free; XDG portal or `zenity` for the folder picker; `curl` or `wget` for downloads |
 
 ## Installation on Windows
+
+<details>
+<summary>Steps, updates and Smart App Control</summary>
 
 1. Download `MML-Setup.exe` from the [latest release](../../releases).
 2. Run it, choose where to install the app (any folder, on any disk) and click **Install**. To
@@ -263,7 +319,12 @@ restart, Smart App Control was in evaluation mode and has since turned itself on
 This is not the same as the blue **Windows protected your PC** screen (SmartScreen). There, click
 **More info** and then **Run anyway**.
 
+</details>
+
 ## Installation on Android
+
+<details>
+<summary>Steps and updates</summary>
 
 1. Copy your Mega Man Legends folder (the one with `MEGAMAN.EXE`, `DAT`, `BGM` and `SPH`) to the
    device, for example into `Download`. To bring your saves along, include the `DASH_*.MCD`
@@ -291,10 +352,15 @@ game uses and leaves the picked folder unchanged. That folder can be deleted aft
 **Updating:** use **Update** in the start menu, or install the new APK over the old one. The
 imported game and the saves stay.
 
+</details>
+
 ## Installation on Linux (experimental)
 
 The Linux version has only been tested on Windows' Linux subsystem (WSL) with a software
 renderer, not on real Linux hardware or the Steam Deck. [Reports](#reporting-bugs) are welcome.
+
+<details>
+<summary>Steps and updates</summary>
 
 1. Download `mml-linux-<version>-x86_64.tar.gz` from the [latest release](../../releases) and
    extract it anywhere.
@@ -315,11 +381,16 @@ or extract the new archive over the old folder. The game and the saves are kept.
 In the start menu, the arrow keys choose, Space changes, Enter plays, Esc quits, and Q and E
 switch pages.
 
+</details>
+
 ## Installation with RecompLauncher
 
 [RecompLauncher](https://recomplauncher.com) installs, updates and starts the project on Windows,
 Linux and Android. The project ships a `recomplauncher.json` in every release, so the launcher
 knows how to set it up.
+
+<details>
+<summary>Steps, saves and updates</summary>
 
 1. Add Mega Man Legends Modernization Project in the launcher.
 2. When it asks for your game, pick your Mega Man Legends folder (the one with `MEGAMAN.EXE`,
@@ -342,7 +413,12 @@ On Android the launcher starts the same app as the APK. The import works as desc
 folder, so the launcher can back up and restore saves there as well. This phone folder is not
 shared with the PC saves.
 
+</details>
+
 ## Controls
+
+<details>
+<summary>Controller, mouse and keyboard, touch, camera aim, boat sections and quick save</summary>
 
 ### Controller (modern controls)
 
@@ -476,11 +552,16 @@ Quick save writes to save slot 10, shown as "Quick save" on the load screen. It 
 a slot 10 save made from the game's own save menu, and it only works while you are in control of
 Mega Man.
 
+</details>
+
 ## Settings
 
 Settings are changed in the start menu, and most of them in the in-game menu while playing. Both
 edit `mml.ini` in the app's or the game's folder. The start menu describes each setting beside the
 list. To return to it from the game, hold Back (or F2) on the title screen.
+
+<details>
+<summary>All settings</summary>
 
 | Page | Settings |
 |------|----------|
@@ -502,7 +583,12 @@ Settings that don't apply to a platform are hidden on it.
 shaders, ReShade depth, in-game menu, notices or title screen shortcuts, and is only meant as a
 fallback.
 
+</details>
+
 ## Shaders, ReShade and texture packs
+
+<details>
+<summary>RetroArch shaders, ReShade and HD texture packs</summary>
 
 - **RetroArch shaders:** presets are not included. Put RetroArch's
   [slang-shaders](https://github.com/libretro/slang-shaders) in `Modernization\shaders` (on
@@ -516,9 +602,14 @@ fallback.
   packs go into the app's `Modernization\textures` folder (they are copied with the import when
   they are in the game folder).
 
+</details>
+
 ## Uninstalling
 
 Saves are the `DASH_*.MCD` files. Copy them out first if you want to keep them.
+
+<details>
+<summary>Steps for each platform</summary>
 
 **Windows, app in its own folder:** delete the app's folder (by default
 `C:\Games\Mega Man Legends Modernization`) and the desktop shortcut. The saves are in that folder
@@ -550,6 +641,8 @@ and in its `Japanese` folder. The folder you imported from is not changed.
 
 **RecompLauncher:** remove the game in the launcher. Its data folder (`recompdata`) holds the
 saves, so copy the `DASH_*.MCD` files out first.
+
+</details>
 
 ## Known issues
 
@@ -596,6 +689,9 @@ Open an [issue](../../issues) and include:
 
 ## How it works
 
+<details>
+<summary>The patch, the recompiled code and the runtime</summary>
+
 - **A small static patch** to `MEGAMAN.EXE` enlarges renderer tables that overflow with the
   extended draw distance, fixes the culling around them and adds `mml.dll` to the executable's
   imports. The patch is hash-verified. The Android and Linux imports apply the same patch.
@@ -615,11 +711,16 @@ Open an [issue](../../issues) and include:
 The reverse-engineering tooling (a Ghidra project setup and symbol map) is in
 [tools/ghidra](tools/ghidra).
 
+</details>
+
 ## Building from source
 
 The recompiled game code is generated from your own `MEGAMAN.EXE` with
 [tools/recomp](tools/recomp) and is never stored in the repository. Without it, the runtime builds
 without the recompiled game.
+
+<details>
+<summary>Build steps</summary>
 
 **Windows.** Requirements: Visual Studio Build Tools (C++ workload, x86 and x64 tools), the
 Android NDK's `clang-cl` (set `RECOMP_CLANG` to it) and Python 3 with
@@ -658,7 +759,12 @@ video. See the top of `linux/build_linux.py`.
 
 Icons are made from the artwork in `art/icon` with `tools/icons/make_icons.py`.
 
+</details>
+
 ## Credits and licenses
+
+<details>
+<summary>Components, licenses, subtitles, voices and research</summary>
 
 The project's own code is MIT licensed (see [LICENSE](LICENSE)). It ships these open-source
 components; full licenses are in [licenses/](licenses) and sources in
@@ -702,5 +808,7 @@ DASH. Nothing of either game comes with the patch.
 - [The Cutting Room Floor](https://tcrf.net/Mega_Man_Legends): its list of the regional
   differences between Mega Man Legends and Rockman DASH guides the optional Japanese-version
   features.
+
+</details>
 
 Mega Man Legends is a trademark of Capcom. This project is not affiliated with Capcom.
