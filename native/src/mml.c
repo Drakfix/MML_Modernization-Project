@@ -23,6 +23,7 @@
 #include "ambience.h"
 #include "apicensus.h"
 #include "anim_blend.h"
+#include "cheats.h"
 #include "controls.h"
 #include "crosshair.h"
 #include "difficulty.h"
@@ -885,9 +886,7 @@ void mml_init(void)
     ini_string("controls", "mode", "modern", controls, sizeof controls);
     controls_install(_stricmp(controls, "vanilla") != 0, intro_plays);
     lockon_install();
-    lockon_debug_damage(GetPrivateProfileIntA("debug", "one_hit", 0, g_ini),
-                        GetPrivateProfileIntA("debug", "no_damage", 0, g_ini),
-                        GetPrivateProfileIntA("debug", "max_buster", 0, g_ini));
+    cheats_load(g_ini);   /* the cheat menu's cheats (cheats.c) */
     {
         char c[16];
         ini_string("controls", "reticle_color", "", c, sizeof c);

@@ -25,6 +25,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "cheats.h"
 #include "display.h"
 #include "game.h"
 #include "guest.h"
@@ -201,7 +202,7 @@ static int next_to(int cur, int dir)
     return best;
 }
 
-/* [debug] one_hit / no_damage, to get through fights quickly while testing what follows them.
+/* One-hit kills, Infinite health and Max Buster of the cheat menu (cheats.c sets them here).
  * Every hit volume has an attack word beside it (G_VOLUME_ATTACKS: low 16 bits = the damage it
  * deals); the hit checks that read it run right after this hook. Mega Man's attacks are the
  * volumes of side class 2 and any owned by him or by one of his shots. */
@@ -216,7 +217,7 @@ void lockon_debug_damage(int one_hit, int no_damage, int max_buster)
         log_printf("debug: one_hit=%d no_damage=%d max_buster=%d", one_hit, no_damage, max_buster);
 }
 
-/* [debug] max_buster: the buster's four stats (attack, energy, range, rapid; the game adds them up
+/* Max Buster: the buster's four stats (attack, energy, range, rapid; the game adds them up
  * from the equipped parts, 0x4E41A2, and caps each at 7) held at the cap. */
 static void debug_buster(void)
 {
@@ -253,6 +254,7 @@ static void on_target_store(regs_t *r)
     homing_frame();   /* (the shots this frame were just spawned) */
     debug_buster();
     debug_damage();
+    cheats_tick();
     collect();   /* every frame: camera aim's view ray hits these too (lockon_volumes) */
     g_nvol = g_ncand;
     for (k = 0; k < g_ncand; k++) {
