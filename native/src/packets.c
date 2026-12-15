@@ -105,10 +105,30 @@ static const void *g_recent_pkt[RECENT];
 static uint8_t g_recent_bucket[RECENT];
 static unsigned g_recent_next;
 
+/* The "MAX" on a full weapon stat bar (FUN_004e45af) is a sprite, and a sprite names no texture
+   page: it is read from the current one. On the PlayStation the bar polygons drawn right before it
+   leave the weapon page current; the PC renderer only changes page on a page packet, so the label
+   was read from whatever page was named last. In the Buster Parts preview that is another one, and
+   MAX showed a slice of the "MISSION COMPLETE" lettering (issue #42). Name the page as the
+   PlayStation had it, the way the walker does for a page packet (0x4F7A37). */
+#define G_WALK_TPAGE      0x887770u     /* pointer to the current texture page */
+#define G_WALK_TPAGE_WORD 0x887894u     /* where a page packet's value is kept */
+#define WEAPON_PAGE       0x000Cu       /* the stat bars' page */
+
+static void fix_max_label_page(const volatile uint8_t *p)
+{
+    static const uint8_t max_uv_clut_size[] = { 0x28, 0xF0, 0x82, 0x3E, 0x18, 0x00, 0x06, 0x00 };
+    if ((p[7] & 0xFC) != 0x64 || memcmp((const void *)(p + 12), max_uv_clut_size, sizeof max_uv_clut_size) != 0)
+        return;
+    GVAR(uint16_t, G_WALK_TPAGE_WORD) = WEAPON_PAGE;
+    GVAR(uint32_t, G_WALK_TPAGE) = G_WALK_TPAGE_WORD;
+}
+
 static void on_dispatch(regs_t *r)
 {
     g_cur_deferred = 0;
     g_cur_pkt = (const uint8_t *)GUEST(GVAR(uint32_t, site_esp(r) + WALK_PKT_SLOT));
+    fix_max_label_page(g_cur_pkt);
     g_recent_pkt[g_recent_next % RECENT] = (const void *)g_cur_pkt;
     g_recent_bucket[g_recent_next % RECENT] = (uint8_t)g_cur_bucket;
     g_recent_next++;
