@@ -172,14 +172,41 @@ static dsbuf *buf_of(uint32_t obj)
     return i < MAX_BUFFERS && g_buf[i].used ? &g_buf[i] : NULL;
 }
 
+/* The pan the game asks for. Its positional sounds (FUN_004D8D00) turn the angle between the camera and
+ * the source into +-(1 - |cos angle|) * 10000 hundredths of a dB, whatever the distance: a source more
+ * than ~20 degrees off the camera's line lost 20 dB or more of its far side, however close it was. Mega
+ * Man's own gun is such a source (it sits at his side, a few steps from the camera's line, but at once
+ * near the listener): the Machine Buster played on one speaker only (GitHub issue #43). The distance is
+ * what the game turns into the volume (FUN_004D8D00 sets it right after), so read the pan back as the
+ * angle's sine (-1 left .. 1 right), let it count in full only for sounds that are already quiet from
+ * distance (-15 dB or more) and a quarter for the near ones, and place the sound with an equal-power law.
+ * The middle and a far sound at the hard left / right stay as they were. */
+static void pan_gains(int32_t pan, int32_t volume, float *l, float *r)
+{
+    float a, c, s, t, k;
+    if (pan == 0) {
+        *l = *r = 1.0f;
+        return;
+    }
+    a = pan < 0 ? -(float)pan : (float)pan;
+    if (a > 10000.0f)
+        a = 10000.0f;
+    c = 1.0f - a / 10000.0f;
+    s = sqrtf(1.0f - c * c);   /* the sine of the angle */
+    k = ((float)(-volume) - 300.0f) / 1200.0f;   /* 0: near (-3 dB or louder) .. 1: far (-15 dB or quieter) */
+    k = 0.25f + 0.75f * (k < 0.0f ? 0.0f : k > 1.0f ? 1.0f : k);
+    t = ((pan > 0 ? s : -s) * k + 1.0f) * 0.78539816f;   /* 0 .. pi/2, pi/4 in the middle */
+    *l = fminf(1.0f, 1.41421356f * cosf(t));
+    *r = fminf(1.0f, 1.41421356f * sinf(t));
+}
+
 static void set_gains(dsbuf *b)
 {
     float g = b->volume <= -10000 ? 0.0f : powf(10.0f, (float)b->volume / 2000.0f) * b->cat_gain;
-    b->gain_l = b->gain_r = g;
-    if (b->pan > 0)
-        b->gain_l *= b->pan >= 10000 ? 0.0f : powf(10.0f, -(float)b->pan / 2000.0f);
-    else if (b->pan < 0)
-        b->gain_r *= b->pan <= -10000 ? 0.0f : powf(10.0f, (float)b->pan / 2000.0f);
+    float pl, pr;
+    pan_gains(b->pan, b->volume, &pl, &pr);
+    b->gain_l = g * pl;
+    b->gain_r = g * pr;
 }
 
 /* ---- the mixer (SDL's audio thread, under the mutex) ---- */
@@ -557,6 +584,7 @@ static uint32_t b_set_pan(const uint32_t *a)
     b->pan = (int32_t)a[1];
     set_gains(b);
     unlock();
+    DLOG("dsound: pan %d = %d", (int)(b - g_buf), (int32_t)a[1]);
     return DS_OK;
 }
 
