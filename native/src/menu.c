@@ -583,6 +583,8 @@ static struct {
                                                shown after the import prompt */
     WORD pad_now;                           /* the controller's buttons this frame (menu_pad_buttons) */
     double back_at;                         /* in the game: the last Back press (twice quits) */
+    int hold_kind, hold_ready;              /* in the game's menu: the way out being held (HOLD_*, 0); things were let go since it opened */
+    double hold_since;                      /* ... since when */
     /* the start menu's game files (gamefiles.h) */
     int gf_ready[2], gf_state, gf_jp;       /* each version there (US, Japanese); the one importing */
     int gf_image;                           /* ... from a disc image (not a folder) */
@@ -1198,6 +1200,33 @@ static void change(int kind, int dir)
     M.kick_dir = dir;
     M.kick_at = now_s();
     apply(kind);
+}
+
+/* the game menu's ways out, by holding a button (there is no row for them): back to the start
+   menu, or close the game */
+enum { HOLD_MENU = 1, HOLD_QUIT };
+#define HOLD_S 1.5
+
+static void leave_game(int kind)
+{
+    char home[MAX_PATH], *slash;
+    if (kind == HOLD_QUIT) {
+        log_printf("menu: quit game (held)");
+        plat_quit();
+        return;
+    }
+    strcpy_s(home, sizeof home, M.ini);   /* (the folder with mml.ini: the app's, with the start menu) */
+    slash = strrchr(home, '\\');
+    if (!slash)
+        slash = strrchr(home, '/');
+    if (slash)
+        *slash = 0;
+    log_printf("menu: back to the start menu (held)");
+    WritePrivateProfileStringA("general", "menu_once", "1", M.ini);   /* (it shows even when set to Skip) */
+    if (!plat_relaunch_menu(home)) {
+        WritePrivateProfileStringA("general", "menu_once", NULL, M.ini);
+        note("There is no start menu to go back to");
+    }
 }
 
 static void change_item(const item *it, int dir)
@@ -2143,7 +2172,7 @@ static void draw_menu(void *user, int w, int h)
     head_h = u * 2.3f;
     tab_h = u * 1.25f;
     help_h = u * 2.5f;
-    foot_h = u * 1.4f;
+    foot_h = M.start ? u * 1.4f : u * 2.5f;   /* (the game's menu: a second line for the ways out) */
     for (i = 0; i < NPAGES; i++) {
         n = page_list(i, NULL);
         if (n > maxrows)
@@ -2382,6 +2411,8 @@ static void draw_menu(void *user, int w, int h)
         float fy = y + ph - foot_h / 2 - pad * 0.5f, fx = x + pad * 1.2f, r = u * 0.34f, sc = 0.68f;
         float lh = gfx_ui_font_line(UI_FONT_BODY, sc);
         gfx_ui_rect(x + pad * 1.2f, fy - foot_h / 2, pw - pad * 2.4f, 1, ui_col(0x14FFFFFF));
+        if (!M.start)
+            fy = y + ph - foot_h - pad * 0.5f + u * 0.7f;   /* (the first line; the second has the ways out) */
         if (M.pad_ui) {
             fx += dpad_glyph(fx, fy, r * 2) + u * 0.25f;
             fx += ui_text(fx, fy - lh / 2, "Choose", COL_DIM, sc) + u * 0.7f;
@@ -2418,13 +2449,31 @@ static void draw_menu(void *user, int w, int h)
                 fx += ui_text(fx, fy - lh / 2, kv[2 * k + 1], M.start && k == 2 ? COL_YELLOW : COL_DIM, sc) + gap;
             }
         }
+        if (!M.start) {   /* the ways out: held (there are no rows for them) */
+            float fy2 = fy + u * 1.15f, fx2 = x + pad * 1.2f, sc2 = 0.62f, lh2 = gfx_ui_font_line(UI_FONT_BODY, sc2);
+            float bar_w = pw - pad * 2.4f, hold = M.hold_kind ? (float)((now_s() - M.hold_since) / HOLD_S) : 0;
+            int k;
+            if (hold > 1)
+                hold = 1;
+            for (k = 0; k < 2; k++) {
+                const char *cap = M.pad_ui ? (k ? pad_cap(PB_START) : pad_cap(PB_BACK)) : (k ? "F4" : "F2");
+                const char *lab = k ? "Quit game" : "Start menu";
+                int on = M.hold_kind == (k ? HOLD_QUIT : HOLD_MENU);
+                fx2 += ui_text(fx2, fy2 - lh2 / 2, "Hold", COL_DIM, sc2) + u * 0.25f;
+                fx2 += (M.pad_ui ? ui_key_cap(fx2, fy2, r * 1.9f, cap) : ui_kb_cap(fx2, fy2, r * 1.9f, cap)) + u * 0.25f;
+                fx2 += ui_text(fx2, fy2 - lh2 / 2, lab, on ? COL_YELLOW : COL_DIM, sc2) + u * 0.8f;
+            }
+            if (hold > 0)   /* it fills while held */
+                gfx_ui_rect(x + pad * 1.2f, fy2 + u * 0.55f, bar_w * hold, 3, ui_col(COL_YELLOW));
+        }
     }
 }
 
 /* ---- input ---- */
 
 enum { K_UP = 1, K_DOWN = 2, K_LEFT = 4, K_RIGHT = 8, K_OK = 16, K_BACK = 32, K_TOGGLE = 64,
-       K_PREV = 128, K_NEXT = 256, K_PLAY = 512 };
+       K_PREV = 128, K_NEXT = 256, K_PLAY = 512,
+       K_HOLD_MENU = 1024, K_HOLD_QUIT = 2048 };   /* Back / F2 alone, Start / F4 alone: held, the game menu's ways out */
 
 static int read_keys(WORD *buttons)
 {
@@ -2445,6 +2494,8 @@ static int read_keys(WORD *buttons)
         if (p.wButtons & BTN_RB) k |= K_NEXT;
         if ((p.wButtons & (BTN_BACK | BTN_START)) == (BTN_BACK | BTN_START)) k |= K_TOGGLE;
         else if (M.start && (p.wButtons & BTN_START)) k |= K_PLAY;
+        else if (p.wButtons == BTN_BACK) k |= K_HOLD_MENU;
+        else if (p.wButtons == BTN_START && !M.start) k |= K_HOLD_QUIT;
         if (k)
             M.pad_ui = 1;
     }
@@ -2464,6 +2515,8 @@ static int read_keys(WORD *buttons)
         if (KEY('Q') || KEY(VK_PRIOR)) kb |= K_PREV;
         if (KEY('E') || KEY(VK_NEXT)) kb |= K_NEXT;
         if (KEY(VK_F1)) kb |= K_TOGGLE;
+        if (KEY(VK_F2)) kb |= K_HOLD_MENU;
+        if (KEY(VK_F4)) kb |= K_HOLD_QUIT;
 #undef KEY
         if (kb)
             M.pad_ui = 0;
@@ -2971,8 +3024,27 @@ void menu_frame(void)
         set_open(!M.open);
         return;
     }
-    if (!M.open)
+    if (!M.open) {
+        M.hold_kind = 0;
+        M.hold_ready = 0;
         return;
+    }
+    if (!M.start) {   /* held Back / F2: the start menu; held Start / F4: quit (not while the chord that opened this is still down) */
+        int h = (keys & K_HOLD_MENU) ? HOLD_MENU : (keys & K_HOLD_QUIT) ? HOLD_QUIT : 0;
+        if (!(keys & (K_HOLD_MENU | K_HOLD_QUIT)) && !(buttons & (BTN_BACK | BTN_START)))
+            M.hold_ready = 1;
+        if (!h || !M.hold_ready) {
+            M.hold_kind = 0;
+        } else if (M.hold_kind != h) {
+            M.hold_kind = h;
+            M.hold_since = now_s();
+        } else if (now_s() - M.hold_since >= HOLD_S) {
+            M.hold_kind = 0;
+            M.hold_ready = 0;
+            leave_game(h);
+            return;
+        }
+    }
     if ((pressed & K_BACK) && !M.start) {
         set_open(0);
         return;
