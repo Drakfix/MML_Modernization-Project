@@ -6,8 +6,8 @@
   "inputs": [
     {
       "id": "game",
-      "label": "The folder of your own copy of Mega Man Legends for PC: the one with MEGAMAN.EXE and the DAT, BGM and SPH folders. The Japanese Rockman DASH folder (ROCKMAN.EXE) works too.",
-      "formats": [{ "type": "folder" }]
+      "label": "Your own copy of Mega Man Legends for PC: the folder with MEGAMAN.EXE and the DAT, BGM and SPH folders, or a disc image of its CD (.iso, or the .cue of a .bin). The Japanese Rockman DASH works too.",
+      "formats": [{ "type": "folder" }, { "type": "file", "extensions": ["iso", "cue", "bin", "img"] }]
     }
   ],
   "prepare": {

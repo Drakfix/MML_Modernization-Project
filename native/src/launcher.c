@@ -15,6 +15,7 @@
 #endif
 
 #include "gamefiles.h"
+#include "isofs.h"
 #include "launcher.h"
 #include "log.h"
 
@@ -178,6 +179,9 @@ static int exists_in(const char *dir, const char *name)
 /* which game a folder holds: 0 Mega Man Legends (US), 1 Rockman DASH (Japanese), -1 neither */
 static int edition_of(const char *dir)
 {
+    DWORD at = GetFileAttributesA(dir);
+    if (at != INVALID_FILE_ATTRIBUTES && !(at & FILE_ATTRIBUTE_DIRECTORY))   /* a disc image of the game's CD */
+        return iso_edition(dir);
     if (exists_in(dir, "MEGAMAN.EXE"))
         return 0;
     if (exists_in(dir, "ROCKMAN.EXE"))
@@ -279,9 +283,14 @@ int launcher_prepare(const char *root, const char *game)
         gamefiles_bundled_file("CAPCOM.AVI", root);   /* (our intro; the import keeps it) */
     if (game) {
         ed = edition_of(game);
-        if (ed < 0)
+        if (ed < 0) {
+            DWORD at = GetFileAttributesA(game);
+            if (at != INVALID_FILE_ATTRIBUTES && !(at & FILE_ATTRIBUTE_DIRECTORY))
+                return wrong_game("That file isn't a disc image of Mega Man Legends or Rockman DASH. Choose the "
+                                  ".iso (or the .cue of a .bin) of your game's CD, or the folder it is installed in.");
             return wrong_game("That folder has no MEGAMAN.EXE or ROCKMAN.EXE. Choose the folder your game is "
-                              "installed in (the one with the DAT, BGM and SPH folders).");
+                              "installed in (the one with the DAT, BGM and SPH folders), or a disc image of its CD.");
+        }
         gamefiles_dir(root, ed, dest, sizeof dest);
         gamefiles_import_from(game, dest, ed);
         last = GetTickCount();

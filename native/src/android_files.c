@@ -39,6 +39,11 @@ int gamefiles_can_import(void)
     return 1;
 }
 
+int gamefiles_can_import_image(void)
+{
+    return 1;
+}
+
 /* the app again from the start (the start menu): MmlActivity.restartApp has a small activity in
    a process of its own end this one and start the app anew */
 void android_restart(void)
@@ -66,6 +71,24 @@ void gamefiles_import_begin(const char *dir, int jp)
         (*env)->CallStaticVoidMethod(env, c, m, s, jp ? JNI_TRUE : JNI_FALSE);
         (*env)->DeleteLocalRef(env, s);
         log_printf("gamefiles: the folder picker (the %s version, into %s)", jp ? "Japanese" : "US", real);
+    }
+    clear_exception(env);
+    if (c)
+        (*env)->DeleteLocalRef(env, c);
+}
+
+/* the same from a disc image of the game's CD: MmlActivity.importGameImage (IsoImage.java) */
+void gamefiles_import_image_begin(const char *dir, int jp)
+{
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jclass c = env ? activity_class(env) : NULL;
+    jmethodID m = c ? (*env)->GetStaticMethodID(env, c, "importGameImage", "(Ljava/lang/String;Z)V") : NULL;
+    char real[MAX_PATH];
+    if (m) {
+        jstring s = (*env)->NewStringUTF(env, compat_path(dir, real, sizeof real));
+        (*env)->CallStaticVoidMethod(env, c, m, s, jp ? JNI_TRUE : JNI_FALSE);
+        (*env)->DeleteLocalRef(env, s);
+        log_printf("gamefiles: the disc image picker (the %s version, into %s)", jp ? "Japanese" : "US", real);
     }
     clear_exception(env);
     if (c)

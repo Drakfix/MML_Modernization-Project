@@ -8,10 +8,12 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.ParcelFileDescriptor;
 import android.os.StatFs;
 import android.provider.DocumentsContract;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -127,7 +129,7 @@ public class MmlActivity extends SDLActivity {
      * a folder of its own in it (gamefiles.h), so both can be there. */
     static final int IMPORT_IDLE = 0, IMPORT_PICKING = 1, IMPORT_COPYING = 2, IMPORT_DONE = 3,
                      IMPORT_FAILED = 4, IMPORT_CANCELLED = 5;
-    static final int REQ_PICK = 0x4D4D;
+    static final int REQ_PICK = 0x4D4D, REQ_PICK_IMAGE = 0x4D4E;
     static final String[] DIRS = { "DAT", "BGM", "SPH", "MODERNIZATION" };   /* (compared in capitals) */
     static volatile int sState = IMPORT_IDLE;
     static volatile long sDone, sTotal;
@@ -153,6 +155,32 @@ public class MmlActivity extends SDLActivity {
                     mSingleton.startActivityForResult(i, REQ_PICK);
                 } catch (Exception e) {
                     sMessage = "This device has no folder picker";
+                    sState = IMPORT_FAILED;
+                }
+            }
+        });
+    }
+
+    /* the same from a disc image of the game's CD (IsoImage.java): the system's file picker; the
+       image's .iso, or the .bin of a .bin/.cue */
+    public static void importGameImage(String dest, boolean japanese) {
+        sDest = dest;
+        sJapanese = japanese;
+        sDone = sTotal = 0;
+        sMessage = "Pick the disc image of your game's CD (.iso, or the .bin)";
+        sState = IMPORT_PICKING;
+        mSingleton.runOnUiThread(new Runnable() {
+            public void run() {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri(
+                        "com.android.externalstorage.documents", "primary:Download"));
+                try {
+                    mSingleton.startActivityForResult(i, REQ_PICK_IMAGE);
+                } catch (Exception e) {
+                    sMessage = "This device has no file picker";
                     sState = IMPORT_FAILED;
                 }
             }
@@ -199,6 +227,20 @@ public class MmlActivity extends SDLActivity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_PICK_IMAGE) {
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+                sMessage = "No disc image picked";
+                sState = IMPORT_CANCELLED;
+                return;
+            }
+            final Uri image = data.getData();
+            new Thread(new Runnable() {
+                public void run() {
+                    copyImage(image);
+                }
+            }, "mml-import").start();
+            return;
+        }
         if (requestCode != REQ_PICK) {
             super.onActivityResult(requestCode, resultCode, data);
             return;
@@ -218,11 +260,16 @@ public class MmlActivity extends SDLActivity {
 
     static final class Entry {
         String id, rel;
-        long size;
+        long size, lba;   /* lba: where a disc image's file starts (id is null then) */
         Entry(String id, String rel, long size) {
             this.id = id;
             this.rel = rel;
             this.size = size;
+        }
+        static Entry image(String rel, long lba, long size) {
+            Entry e = new Entry(null, rel, size);
+            e.lba = lba;
+            return e;
         }
     }
 
@@ -273,13 +320,47 @@ public class MmlActivity extends SDLActivity {
                         files.add(new Entry(ch[0], ch[1], Long.parseLong(ch[3])));
                 }
             }
+            copyFiles(cr, tree, null, files, dat, us, jp);
+        } catch (Exception e) {
+            sMessage = "The copy stopped: " + e.getMessage();
+            sState = IMPORT_FAILED;
+        }
+    }
+
+    /* the picked disc image's files, by the same rules */
+    static void copyImage(Uri image) {
+        try (ParcelFileDescriptor pfd = mSingleton.getContentResolver().openFileDescriptor(image, "r");
+             FileInputStream fis = new FileInputStream(pfd.getFileDescriptor())) {
+            sMessage = "Looking through the disc image";
+            IsoImage iso = IsoImage.open(fis.getChannel());
+            if (iso == null) {
+                sMessage = "That isn't a disc image I can read: pick the .iso, or the .bin of a .bin/.cue";
+                sState = IMPORT_FAILED;
+                return;
+            }
+            List<Entry> files = new ArrayList<>();
+            boolean[] flags = new boolean[3];
+            iso.gather(sJapanese, files, flags);
+            copyFiles(mSingleton.getContentResolver(), null, iso, files, flags[2], flags[0], flags[1]);
+        } catch (Exception e) {
+            sMessage = "The copy stopped: " + e.getMessage();
+            sState = IMPORT_FAILED;
+        }
+    }
+
+    /* the gathered files into sDest (from the picked tree, or from the disc image iso) */
+    static void copyFiles(ContentResolver cr, Uri tree, IsoImage iso, List<Entry> files, boolean dat, boolean us,
+                          boolean jp) {
+        try {
+            String exeName = sJapanese ? "ROCKMAN.EXE" : "MEGAMAN.EXE";
             boolean exe = sJapanese ? jp : us;
             if (!exe || !dat) {
                 if (!exe && (sJapanese ? us : jp))
                     sMessage = sJapanese ? "That's the US version (MEGAMAN.EXE): import it as the US version"
                                          : "That's the Japanese version (ROCKMAN.EXE): import it as the Japanese version";
                 else
-                    sMessage = "That folder has no " + (!exe ? exeName : "DAT folder") + ": pick the game's own folder";
+                    sMessage = iso != null ? "That disc image has no " + (!exe ? exeName : "DAT folder") + ": pick the game's own disc"
+                                           : "That folder has no " + (!exe ? exeName : "DAT folder") + ": pick the game's own folder";
                 sState = IMPORT_FAILED;
                 return;
             }
@@ -315,7 +396,8 @@ public class MmlActivity extends SDLActivity {
                     parent.mkdirs();
                 sMessage = "Copying " + e.rel;
                 File part = new File(out.getPath() + ".part");
-                try (InputStream in = cr.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, e.id));
+                try (InputStream in = iso != null ? iso.open(e.lba, e.size)
+                                                  : cr.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, e.id));
                      OutputStream os = new FileOutputStream(part)) {
                     int n;
                     while ((n = in.read(buf)) > 0) {

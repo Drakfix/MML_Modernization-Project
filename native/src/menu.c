@@ -277,16 +277,18 @@ static const item g_start_items[] = {
       "or Rockman DASH (the Japanese release). Each version keeps its own saves; settings and mods are shared." },
     { PAGE_FILES, IT_GF_US, "Mega Man Legends (US)", OK_KEY " imports the US PC release: copy its folder (the one "
       "with MEGAMAN.EXE) to this device, then pick it. The game is copied into the app's storage and patched there; "
-      "the folder you pick isn't changed.", NULL, 0, PL_OTHER },
+      "the folder you pick isn't changed. Left picks a disc image (.iso, or the .bin) of the CD instead.", NULL, 0,
+      PL_ANDROID },
     { PAGE_FILES, IT_GF_JP, "Rockman DASH (JP)", OK_KEY " imports the Japanese PC release: copy its folder (the one "
-      "with ROCKMAN.EXE) to this device, then pick it. It's kept apart from the US version, with its own saves.",
-      NULL, 0, PL_OTHER },
+      "with ROCKMAN.EXE) to this device, then pick it. It's kept apart from the US version, with its own saves. "
+      "Left picks a disc image (.iso, or the .bin) of the CD instead.", NULL, 0, PL_ANDROID },
     { PAGE_FILES, IT_GF_US, "Mega Man Legends (US)", OK_KEY " imports the US PC release: pick the folder with "
       "MEGAMAN.EXE. The game is copied into this app's folder and patched there; the folder you pick isn't "
-      "changed.", NULL, 0, PL_WIN },
+      "changed. Left picks a disc image (.iso) of the CD instead.", NULL, 0, PL_WIN | PL_LINUX },
     { PAGE_FILES, IT_GF_JP, "Rockman DASH (JP)", OK_KEY " imports the Japanese PC release: pick the folder with "
       "ROCKMAN.EXE. It's copied into this app's folder, apart from the US version and with its own saves; the "
-      "folder you pick isn't changed.", NULL, 0, PL_WIN },
+      "folder you pick isn't changed. Left picks a disc image (.iso) of the CD instead.", NULL, 0,
+      PL_WIN | PL_LINUX },
     { PAGE_FILES, IT_SECTION, "Language" },
     { PAGE_FILES, IT_GF_SUBS, "English subtitles", "Subtitles for the cutscenes, which the original release never "
       "had: US version, with either voice language. They are the Rockman DASH PSP English project's work "
@@ -576,12 +578,14 @@ static struct {
     int play, quit;                         /* the start menu: Play / close the app */
     int on_play;                            /* the start menu: the PLAY button has the focus */
     int welcome, welcome_sel;               /* the start menu: the first-run import prompt (nothing imported); its button */
+    int welcome_img;                        /* ... on its second step: which game the disc image is of */
     int onboard, onboard_sel, onboard_next; /* the start menu: the combat style prompt (none chosen yet); its button;
                                                shown after the import prompt */
     WORD pad_now;                           /* the controller's buttons this frame (menu_pad_buttons) */
     double back_at;                         /* in the game: the last Back press (twice quits) */
     /* the start menu's game files (gamefiles.h) */
     int gf_ready[2], gf_state, gf_jp;       /* each version there (US, Japanese); the one importing */
+    int gf_image;                           /* ... from a disc image (not a folder) */
     int edition;                            /* the version to play (gamefiles_edition) */
     float gf_progress;
     char gf_line[200];
@@ -1239,7 +1243,8 @@ static void change_item(const item *it, int dir)
         return;
     }
     if (it->kind == IT_GF_US || it->kind == IT_GF_JP) {
-        if (!gf_busy() && M.tk_state != TASK_RUNNING && dir > 0) {
+        int image = dir < 0 && gamefiles_can_import_image();   /* (Left: from a disc image of the CD) */
+        if (!gf_busy() && M.tk_state != TASK_RUNNING && (dir > 0 || image)) {
             char d[MAX_PATH], rock[MAX_PATH];
             _snprintf_s(rock, sizeof rock, _TRUNCATE, "%s\\ROCKMAN.EXE", M.game_dir);
             if (it->kind == IT_GF_US && GetFileAttributesA(rock) != INVALID_FILE_ATTRIBUTES) {
@@ -1252,7 +1257,11 @@ static void change_item(const item *it, int dir)
             M.gf_state = IMPORT_PICKING;
             M.gf_line[0] = 0;
             gamefiles_dir(M.game_dir, M.gf_jp, d, sizeof d);
-            gamefiles_import_begin(d, M.gf_jp);
+            M.gf_image = image;
+            if (image)
+                gamefiles_import_image_begin(d, M.gf_jp);
+            else
+                gamefiles_import_begin(d, M.gf_jp);
         }
         return;
     }
@@ -1391,7 +1400,7 @@ static void value_text(int kind, char *out, size_t n)
         if (gf_busy() && M.gf_jp == k && M.gf_state == IMPORT_COPYING)
             _snprintf_s(out, n, _TRUNCATE, "Copying %d%%", (int)(M.gf_progress * 100));
         else if (gf_busy() && M.gf_jp == k)
-            strcpy_s(out, n, "Choosing a folder");
+            strcpy_s(out, n, M.gf_image ? "Choosing a disc image" : "Choosing a folder");
         else
             strcpy_s(out, n, M.gf_ready[k] ? "Ready" : "Not imported");
         break;
@@ -2533,7 +2542,26 @@ static void set_open(int open)
    the game) and offers the two imports, or Later. It comes up whenever no version is there, so an
    updated app, or a folder Setup patched in place, never sees it. */
 
-static const char *const WELCOME_BTN[] = { "Import Mega Man Legends (US)", "Import Rockman DASH (JP)", "Later" };
+/* the prompt's buttons: the last one is Later (Back on the second step, where the player says which game the
+   disc image is of); a platform with no disc image import has no button for it */
+static const char *const WELCOME_BTN[] = { "Import Mega Man Legends (US)", "Import Rockman DASH (JP)",
+                                           "Import from a disc image", "Later" };
+static const char *const WELCOME_NOIMG[] = { "Import Mega Man Legends (US)", "Import Rockman DASH (JP)", "Later" };
+static const char *const WELCOME_IMG[] = { "Mega Man Legends (US) disc image", "Rockman DASH (JP) disc image", "Back" };
+
+static int welcome_labels(const char *const **l)
+{
+    if (M.welcome_img) {
+        *l = WELCOME_IMG;
+        return 3;
+    }
+    if (gamefiles_can_import_image()) {
+        *l = WELCOME_BTN;
+        return 4;
+    }
+    *l = WELCOME_NOIMG;
+    return 3;
+}
 
 /* the GAME page's row of this kind shown here (the importers have a row per platform) */
 static int start_row(int kind)
@@ -2547,28 +2575,46 @@ static int start_row(int kind)
 
 static void welcome_input(int pressed)
 {
-    int row;
+    const char *const *l;
+    int row, n = welcome_labels(&l), image = M.welcome_img, jp;
     if (plat_take_back() || (pressed & K_BACK)) {
-        M.welcome_sel = 2;
+        if (M.welcome_img) {   /* (Back from the second step: the first, on its disc image button) */
+            M.welcome_img = 0;
+            M.welcome_sel = 2;
+            return;
+        }
+        M.welcome_sel = n - 1;
         pressed |= K_OK;
     }
     if (pressed & (K_UP | K_LEFT))
-        M.welcome_sel = (M.welcome_sel + 2) % 3;
+        M.welcome_sel = (M.welcome_sel + n - 1) % n;
     if (pressed & (K_DOWN | K_RIGHT))
-        M.welcome_sel = (M.welcome_sel + 1) % 3;
+        M.welcome_sel = (M.welcome_sel + 1) % n;
     if (!(pressed & (K_OK | K_PLAY)))
         return;
-    M.welcome = 0;
-    M.onboard = M.onboard_next;   /* (the combat style prompt next, if it's due) */
-    log_printf("menu: first run: %s", WELCOME_BTN[M.welcome_sel]);
-    set_page(PAGE_FILES);
-    if (M.welcome_sel == 2)
+    if (M.welcome_sel == 2 && n == 4) {   /* Import from a disc image: which game is it? */
+        M.welcome_img = 1;
+        M.welcome_sel = 0;
         return;
-    row = start_row(M.welcome_sel ? IT_GF_JP : IT_GF_US);
+    }
+    if (image && M.welcome_sel == 2) {   /* Back */
+        M.welcome_img = 0;
+        M.welcome_sel = 2;
+        return;
+    }
+    M.welcome = 0;
+    M.welcome_img = 0;
+    M.onboard = M.onboard_next;   /* (the combat style prompt next, if it's due) */
+    log_printf("menu: first run: %s%s", image ? "disc image: " : "", l[M.welcome_sel]);
+    set_page(PAGE_FILES);
+    if (M.welcome_sel == n - 1)
+        return;
+    jp = M.welcome_sel == 1;
+    row = start_row(jp ? IT_GF_JP : IT_GF_US);
     if (row >= 0) {   /* (its row shows the import's progress from here) */
         M.cursor = row;
         M.on_play = 0;
-        change_item(&g_items[row], 1);
+        change_item(&g_items[row], image ? -1 : 1);   /* (Left: from a disc image) */
     }
 }
 
@@ -2576,17 +2622,23 @@ static void draw_welcome(int w, int h)
 {
     float u = gfx_ui_line(1.0f), pw = u * 24, ph, x, y, pad = u * 1.1f, ts = 0.7f, bh = u * 1.6f, ty;
     double t = now_s();
-    const char *body = "The project runs on your own copy of the PC game. Import it to start: pick the folder "
-                       "that has MEGAMAN.EXE (Mega Man Legends, the US release) or ROCKMAN.EXE (Rockman DASH, the "
-                       "Japanese one). Its files are copied into this app's folder; the folder you pick isn't "
-                       "changed. The other version can be imported any time on the GAME page.";
+    const char *const *l;
+    int n = welcome_labels(&l);
+    const char *body = M.welcome_img
+        ? "Pick the disc image of your game's CD: an .iso, or a .bin with its .cue. The game's files are read "
+          "straight from the image, so the original installer isn't needed, and the image isn't changed. Which "
+          "game is it?"
+        : "The project runs on your own copy of the PC game. Import it to start: pick the folder that has "
+          "MEGAMAN.EXE (Mega Man Legends, the US release) or ROCKMAN.EXE (Rockman DASH, the Japanese one), or "
+          "import straight from a disc image of the CD. Its files are copied into this app's folder; what you pick "
+          "isn't changed. The other version can be imported any time on the GAME page.";
     int i;
     float save = ui_alpha;
     if (pw > w - u * 2)
         pw = w - u * 2;
     g_help_h = 1e9f;
     ph = pad + gfx_ui_font_line(UI_FONT_DISPLAY, ts) + u * 0.7f + wrap_text(0, 0, pw - pad * 2, body, 0, 0.9f, 0) +
-         u * 0.8f + 3 * (bh + u * 0.35f) + u * 0.3f + u * 1.3f + pad * 0.6f;
+         u * 0.8f + n * (bh + u * 0.35f) + u * 0.3f + u * 1.3f + pad * 0.6f;
     x = (w - pw) / 2;
     y = (h - ph) / 2;
     if (y < u * 0.5f)
@@ -2609,8 +2661,8 @@ static void draw_welcome(int w, int h)
     gfx_ui_hgrad(x + pad, ty, pw - pad * 2, 1.5f, ui_col(0xA05CC8FF), ui_col(0x005CC8FF));
     ty += u * 0.45f;
     ty += wrap_text(x + pad, ty, pw - pad * 2, body, 0xFFD2DEEA, 0.9f, 1) + u * 0.8f;
-    for (i = 0; i < 3; i++) {
-        float bx = x + pad, bw = pw - pad * 2, lw = gfx_ui_font_width(UI_FONT_BODY, WELCOME_BTN[i], 0.95f);
+    for (i = 0; i < n; i++) {
+        float bx = x + pad, bw = pw - pad * 2, lw = gfx_ui_font_width(UI_FONT_BODY, l[i], 0.95f);
         float lh = gfx_ui_font_line(UI_FONT_BODY, 0.95f);
         int sel = i == M.welcome_sel;
         if (sel) {
@@ -2620,9 +2672,9 @@ static void draw_welcome(int w, int h)
             ui_slant(bx, ty, bw, bh, bh * 0.35f, COL_YELLOW, COL_YELLOW_LO);
             ui_arrow(bx - u * 0.4f + sinf((float)t * 6.0f) * u * 0.08f, ty + bh / 2, u * 0.4f, 1, COL_YELLOW);
         } else {
-            ui_slant(bx, ty, bw, bh, bh * 0.35f, i < 2 ? COL_BLUE : 0xFF183052, i < 2 ? COL_BLUE_DARK : 0xFF122440);
+            ui_slant(bx, ty, bw, bh, bh * 0.35f, i < n - 1 ? COL_BLUE : 0xFF183052, i < n - 1 ? COL_BLUE_DARK : 0xFF122440);
         }
-        ui_text(bx + (bw - lw) / 2, ty + (bh - lh) / 2, WELCOME_BTN[i], sel ? COL_NAVY : (i < 2 ? 0xFFFFFFFF : COL_DIM),
+        ui_text(bx + (bw - lw) / 2, ty + (bh - lh) / 2, l[i], sel ? COL_NAVY : (i < n - 1 ? 0xFFFFFFFF : COL_DIM),
                 0.95f);
         ty += bh + u * 0.35f;
     }
@@ -2635,14 +2687,14 @@ static void draw_welcome(int w, int h)
             fx += ui_pad_face(fx, fy, r, PB_A) + u * 0.25f;
             fx += ui_text(fx, fy - lh / 2, "Select", COL_DIM, sc) + u * 0.7f;
             fx += ui_pad_face(fx, fy, r, PB_B) + u * 0.25f;
-            ui_text(fx, fy - lh / 2, "Later", COL_DIM, sc);
+            ui_text(fx, fy - lh / 2, M.welcome_img ? "Back" : "Later", COL_DIM, sc);
         } else {
             fx += ui_key_cap(fx, fy, r * 1.9f, "Arrows") + u * 0.25f;
             fx += ui_text(fx, fy - lh / 2, "Choose", COL_DIM, sc) + u * 0.7f;
             fx += ui_key_cap(fx, fy, r * 1.9f, "Enter") + u * 0.25f;
             fx += ui_text(fx, fy - lh / 2, "Select", COL_DIM, sc) + u * 0.7f;
             fx += ui_key_cap(fx, fy, r * 1.9f, "Esc") + u * 0.25f;
-            ui_text(fx, fy - lh / 2, "Later", COL_DIM, sc);
+            ui_text(fx, fy - lh / 2, M.welcome_img ? "Back" : "Later", COL_DIM, sc);
         }
     }
     ui_alpha = save;
@@ -3200,6 +3252,7 @@ int menu_start(const char *ini, const char *game_dir)
         M.gf_ready[1] = gamefiles_can_import() && gamefiles_version_ready(game_dir, 1);
         M.welcome = gamefiles_can_import() && !M.gf_ready[0] && !M.gf_ready[1];
         M.welcome_sel = 0;
+        M.welcome_img = 0;
         M.onboard_next = !GetPrivateProfileIntA("controls", "combat_style_seen", 0, ini);
         M.onboard = M.onboard_next && !M.welcome;
         M.onboard_sel = style_index() >= 0 ? style_index() : 1;   /* (Adventure when the settings match none) */

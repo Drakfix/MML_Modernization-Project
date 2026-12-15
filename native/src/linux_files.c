@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "gamefiles.h"
+#include "isofs.h"
 #include "launcher.h"
 #include "log.h"
 #include "plat_sdl.h"
@@ -125,8 +126,9 @@ int gamefiles_bundled_intro(const char *dir)
 
 /* ---- the importer ---- */
 typedef struct {
-    char *src, *rel;
+    char *src, *rel;   /* src: NULL for a file in the disc image (g_iso) */
     int64_t size;
+    uint32_t lba;      /* where a disc image's file starts */
 } entry;
 
 static volatile int g_state = IMPORT_IDLE;
@@ -136,6 +138,8 @@ static int g_jp;
 static int g_keep;   /* RecompLauncher's step (gamefiles_import_from): saves already there stay, the exe is copied again */
 static entry *g_files;
 static int g_nfiles, g_cap;
+static iso *g_iso;          /* the disc image being imported from, while copy_thread runs */
+static int g_pick_image;    /* the picker asks for a disc image, not a folder */
 
 static void add(const char *src, const char *rel, int64_t size)
 {
@@ -143,10 +147,41 @@ static void add(const char *src, const char *rel, int64_t size)
         g_cap = g_cap ? g_cap * 2 : 256;
         g_files = (entry *)realloc(g_files, (size_t)g_cap * sizeof *g_files);
     }
-    g_files[g_nfiles].src = strdup(src);
+    g_files[g_nfiles].src = src ? strdup(src) : NULL;
     g_files[g_nfiles].rel = strdup(rel);
     g_files[g_nfiles].size = size;
+    g_files[g_nfiles].lba = 0;
     g_nfiles++;
+}
+
+static void add_image_file(void *user, const char *rel, uint32_t lba, uint32_t size)
+{
+    (void)user;
+    add(NULL, rel, (int64_t)size);
+    g_files[g_nfiles - 1].lba = lba;
+}
+
+/* a file of the disc image to the real path to (through to.part); 0 if it failed */
+static int copy_img(const entry *e, const char *to, volatile int64_t *done)
+{
+    char part[MAX_PATH + 8];
+    FILE *out;
+    iso_ent f;
+    int ok;
+    snprintf(part, sizeof part, "%s.part", to);
+    out = fopen(part, "wb");
+    if (!out)
+        return 0;
+    memset(&f, 0, sizeof f);
+    f.lba = e->lba;
+    f.size = (uint32_t)e->size;
+    ok = iso_copy(g_iso, &f, out, done);
+    ok &= fclose(out) == 0;
+    if (!ok || rename(part, to) != 0) {
+        unlink(part);
+        return 0;
+    }
+    return 1;
 }
 
 /* in a Modernization folder, what isn't the player's mods: the logs, the old launcher's settings
@@ -199,26 +234,48 @@ static int fail(const char *msg)
     return 0;
 }
 
+static int copy_tree(void);
+
 static int SDLCALL copy_thread(void *unused)
+{
+    (void)unused;
+    copy_tree();
+    if (g_iso) {
+        iso_close(g_iso);
+        g_iso = NULL;
+    }
+    return 0;
+}
+
+static int copy_tree(void)
 {
     static const char *const DIRS[] = { "DAT", "BGM", "SPH", "MODERNIZATION" };
     const char *exe_name = g_jp ? "ROCKMAN.EXE" : "MEGAMAN.EXE", *cfg_name = g_jp ? "ROCKMAN.CFG" : "MEGAMAN.CFG";
     int dat = 0, us = 0, jp = 0, exe, i;
     int64_t total = 0;
     struct statvfs v;
-    DIR *d;
+    DIR *d = NULL;
     struct dirent *e;
-    (void)unused;
+    struct stat sb;
     for (i = 0; i < g_nfiles; i++) {
         free(g_files[i].src);
         free(g_files[i].rel);
     }
     g_nfiles = 0;
-    snprintf(g_msg, sizeof g_msg, "%s", "Looking through the folder");
-    d = opendir(g_src);
-    if (!d)
-        return fail("That folder can't be read");
-    while ((e = readdir(d)) != NULL) {
+    if (stat(g_src, &sb) == 0 && S_ISREG(sb.st_mode)) {   /* a disc image (isofs.h) */
+        char err[200];
+        snprintf(g_msg, sizeof g_msg, "%s", "Looking through the disc image");
+        g_iso = iso_open(g_src, err, sizeof err);
+        if (!g_iso)
+            return fail(err);
+        iso_gather(g_iso, g_jp, '/', add_image_file, NULL, &us, &jp, &dat);
+    } else {
+        snprintf(g_msg, sizeof g_msg, "%s", "Looking through the folder");
+        d = opendir(g_src);
+        if (!d)
+            return fail("That folder can't be read");
+    }
+    while (d && (e = readdir(d)) != NULL) {
         char s[MAX_PATH];
         struct stat st;
         size_t k;
@@ -240,13 +297,16 @@ static int SDLCALL copy_thread(void *unused)
                 add(s, e->d_name, (int64_t)st.st_size);
         }
     }
-    closedir(d);
+    if (d)
+        closedir(d);
     exe = g_jp ? jp : us;
     if (!exe || !dat) {
         if (!exe && (g_jp ? us : jp))
             return fail(g_jp ? "That's the US version (MEGAMAN.EXE): import it as the US version"
                              : "That's the Japanese version (ROCKMAN.EXE): import it as the Japanese version");
-        snprintf(g_msg, sizeof g_msg, "That folder has no %s: pick the game's own folder", !exe ? exe_name : "DAT folder");
+        snprintf(g_msg, sizeof g_msg, g_iso ? "That disc image has no %s: pick the game's own disc"
+                                            : "That folder has no %s: pick the game's own folder",
+                 !exe ? exe_name : "DAT folder");
         return fail(g_msg);
     }
     mkdirs(g_dest);
@@ -276,7 +336,7 @@ static int SDLCALL copy_thread(void *unused)
         mkdirs(to);
         *slash = '/';
         snprintf(g_msg, sizeof g_msg, "Copying %s", g_files[i].rel);
-        if (!copy_file(g_files[i].src, to, &g_done)) {
+        if (!(g_files[i].src ? copy_file(g_files[i].src, to, &g_done) : copy_img(&g_files[i], to, &g_done))) {
             snprintf(g_msg, sizeof g_msg, "The copy stopped: couldn't write %s (%s)", g_files[i].rel, strerror(errno));
             return fail(g_msg);
         }
@@ -284,7 +344,7 @@ static int SDLCALL copy_thread(void *unused)
     snprintf(g_msg, sizeof g_msg, "%s", "Copied");
     g_state = IMPORT_DONE;
     log_printf("gamefiles: import: done");
-    return 0;
+    return 1;
 }
 
 /* SDL's folder picker answers here (on whichever thread it likes) */
@@ -300,7 +360,7 @@ static void SDLCALL picked(void *unused, const char *const *files, int filter)
         return;
     }
     if (!files[0]) {
-        snprintf(g_msg, sizeof g_msg, "%s", "No folder picked");
+        snprintf(g_msg, sizeof g_msg, "%s", g_pick_image ? "No disc image picked" : "No folder picked");
         g_state = IMPORT_CANCELLED;
         return;
     }
@@ -319,6 +379,7 @@ void gamefiles_import_from(const char *src, const char *dir, int jp)
     compat_path(dir, g_dest, sizeof g_dest);
     g_jp = jp;
     g_keep = 1;
+    g_pick_image = 0;
     g_done = g_total = 0;
     snprintf(g_msg, sizeof g_msg, "%s", "Looking through the folder");
     g_state = IMPORT_PICKING;
@@ -335,9 +396,32 @@ int gamefiles_can_import(void)
     return 1;
 }
 
+int gamefiles_can_import_image(void)
+{
+    return 1;
+}
+
+/* the same from a disc image of the game's CD: the desktop's file picker */
+void gamefiles_import_image_begin(const char *dir, int jp)
+{
+    static const SDL_DialogFileFilter FILTERS[] = {
+        { "Disc images", "iso;bin;img;mdf;cue" }, { "All files", "*" } };
+    char home[MAX_PATH];
+    snprintf(home, sizeof home, "%s/", getenv("HOME") ? getenv("HOME") : "");
+    compat_path(dir, g_dest, sizeof g_dest);
+    g_pick_image = 1;
+    g_jp = jp;
+    g_done = g_total = 0;
+    snprintf(g_msg, sizeof g_msg, "%s", "Pick the disc image of your game's CD");
+    g_state = IMPORT_PICKING;
+    log_printf("gamefiles: the disc image picker (the %s version, into %s)", jp ? "Japanese" : "US", g_dest);
+    SDL_ShowOpenFileDialog(picked, NULL, plat_sdl_window(), FILTERS, 2, home, false);
+}
+
 void gamefiles_import_begin(const char *dir, int jp)
 {
     char home[MAX_PATH];
+    g_pick_image = 0;
     snprintf(home, sizeof home, "%s/", getenv("HOME") ? getenv("HOME") : "");   /* (the "/": open inside it) */
     compat_path(dir, g_dest, sizeof g_dest);
     g_jp = jp;

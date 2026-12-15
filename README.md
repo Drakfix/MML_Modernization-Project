@@ -151,7 +151,9 @@ hash, and only supported builds are patched.
    folder). The start menu opens.
 4. If you installed into another folder, the start menu asks for your game: choose **Import Mega
    Man Legends (US)** and pick the folder with `MEGAMAN.EXE`, or **Import Rockman DASH (JP)** and
-   pick the folder with `ROCKMAN.EXE`.
+   pick the folder with `ROCKMAN.EXE`. To import from a disc image of the game's CD instead (an
+   `.iso`, or the `.cue` of a `.bin`), press Left on the row and pick the image. The files are read
+   straight from the image, so the original installer is not needed.
 5. Press **Play** (Start, or Enter).
 
 **What happens to your files** depends on where you installed:
@@ -204,6 +206,9 @@ This is not the same as the blue **Windows protected your PC** screen (SmartScre
 3. Open **Mega Man Legends**, choose **Import Mega Man Legends (US)**, pick the game folder and
    allow access.
 4. Wait for the copy to finish (a few minutes), then press **Play**.
+
+A disc image of the game's CD works too: copy the `.iso` (or the `.bin` of a `.bin`/`.cue`) to the
+device, press Left on the import row and pick the image.
 
 The import verifies and patches the executable like the Windows installer, copies only what the
 game uses and leaves the picked folder unchanged. That folder can be deleted afterwards.

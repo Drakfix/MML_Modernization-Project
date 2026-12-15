@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "gamefiles.h"
+#include "isofs.h"
 #include "log.h"
 #include "subtitles_get.h"
 #include "voice_build.h"
@@ -144,8 +145,9 @@ void gamefiles_sync_runtime(const char *root, const char *dir)
 
 /* ---- the importer ---- */
 typedef struct {
-    char *src, *rel;
+    char *src, *rel;   /* src: NULL for a file in the disc image (g_iso) */
     int64_t size;
+    uint32_t lba;      /* where a disc image's file starts */
 } entry;
 
 static volatile int g_state = IMPORT_IDLE;
@@ -156,6 +158,8 @@ static int g_keep;   /* RecompLauncher's step (gamefiles_import_from): saves alr
 static HWND g_owner;
 static entry *g_files;
 static int g_nfiles, g_cap;
+static iso *g_iso;          /* the disc image being imported from, while copy_tree runs */
+static int g_pick_image;    /* the picker asks for a disc image, not a folder */
 
 static void add(const char *src, const char *rel, int64_t size)
 {
@@ -167,10 +171,18 @@ static void add(const char *src, const char *rel, int64_t size)
             return;
         g_files = n;
     }
-    g_files[g_nfiles].src = _strdup(src);
+    g_files[g_nfiles].src = src ? _strdup(src) : NULL;
     g_files[g_nfiles].rel = _strdup(rel);
     g_files[g_nfiles].size = size;
+    g_files[g_nfiles].lba = 0;
     g_nfiles++;
+}
+
+static void add_image_file(void *user, const char *rel, uint32_t lba, uint32_t size)
+{
+    (void)user;
+    add(NULL, rel, (int64_t)size);
+    g_files[g_nfiles - 1].lba = lba;
 }
 
 /* in a Modernization folder, what isn't the player's mods: the logs, the old launcher's settings
@@ -222,8 +234,30 @@ static void fail(const char *msg)
     log_printf("gamefiles: import: %s", msg);
 }
 
-/* the picked folder's files into g_dest, by the rules of MmlActivity.copyTree (Android) */
-static void copy_tree(void)
+/* a file of the disc image into to (through to.part); 0 if it failed. done counts the bytes. */
+static int copy_img(const entry *e, const char *to, volatile int64_t *done)
+{
+    char part[MAX_PATH + 8];
+    FILE *out;
+    iso_ent f;
+    int ok;
+    _snprintf_s(part, sizeof part, _TRUNCATE, "%s.part", to);
+    if (fopen_s(&out, part, "wb") != 0)
+        return 0;
+    memset(&f, 0, sizeof f);
+    f.lba = e->lba;
+    f.size = (uint32_t)e->size;
+    ok = iso_copy(g_iso, &f, out, done);
+    ok &= fclose(out) == 0;
+    if (!ok || !MoveFileExA(part, to, MOVEFILE_REPLACE_EXISTING)) {
+        DeleteFileA(part);
+        return 0;
+    }
+    return 1;
+}
+
+/* the picked folder's files (or the picked disc image's) into g_dest, by the rules of MmlActivity.copyTree (Android) */
+static void copy_tree_inner(void)
 {
     static const char *const DIRS[] = { "DAT", "BGM", "SPH", "MODERNIZATION" };
     const char *exe_name = g_jp ? "ROCKMAN.EXE" : "MEGAMAN.EXE", *cfg_name = g_jp ? "ROCKMAN.CFG" : "MEGAMAN.CFG";
@@ -243,6 +277,20 @@ static void copy_tree(void)
     if (_stricmp(full_src, full_dest) == 0) {
         fail("That's this app's own folder: pick the folder your game is in");
         return;
+    }
+    {
+        DWORD at = GetFileAttributesA(g_src);
+        if (at != INVALID_FILE_ATTRIBUTES && !(at & FILE_ATTRIBUTE_DIRECTORY)) {   /* a disc image (isofs.h) */
+            char err[200];
+            strcpy_s(g_msg, sizeof g_msg, "Looking through the disc image");
+            g_iso = iso_open(g_src, err, sizeof err);
+            if (!g_iso) {
+                fail(err);
+                return;
+            }
+            iso_gather(g_iso, g_jp, '\\', add_image_file, NULL, &us, &jp, &dat);
+            goto scanned;
+        }
     }
     strcpy_s(g_msg, sizeof g_msg, "Looking through the folder");
     _snprintf_s(pat, sizeof pat, _TRUNCATE, "%s\\*", g_src);
@@ -273,14 +321,16 @@ static void copy_tree(void)
         }
     } while (FindNextFileA(h, &f));
     FindClose(h);
+scanned:
     exe = g_jp ? jp : us;
     if (!exe || !dat) {
         if (!exe && (g_jp ? us : jp))
             fail(g_jp ? "That's the US version (MEGAMAN.EXE): import it as the US version"
                       : "That's the Japanese version (ROCKMAN.EXE): import it as the Japanese version");
         else {
-            char m[160];
-            _snprintf_s(m, sizeof m, _TRUNCATE, "That folder has no %s: pick the game's own folder",
+            char m[200];
+            _snprintf_s(m, sizeof m, _TRUNCATE, g_iso ? "That disc image has no %s: pick the game's own disc"
+                                                      : "That folder has no %s: pick the game's own folder",
                         !exe ? exe_name : "DAT folder");
             fail(m);
         }
@@ -317,7 +367,7 @@ static void copy_tree(void)
         mkdirs(to);
         *slash = '\\';
         _snprintf_s(g_msg, sizeof g_msg, _TRUNCATE, "Copying %s", g_files[i].rel);
-        if (!copy_file(g_files[i].src, to, &g_done)) {
+        if (!(g_files[i].src ? copy_file(g_files[i].src, to, &g_done) : copy_img(&g_files[i], to, &g_done))) {
             char m[300];
             _snprintf_s(m, sizeof m, _TRUNCATE, "The copy stopped: couldn't write %s (error %lu)", g_files[i].rel,
                         GetLastError());
@@ -328,6 +378,15 @@ static void copy_tree(void)
     strcpy_s(g_msg, sizeof g_msg, "Copied");
     g_state = IMPORT_DONE;
     log_printf("gamefiles: import: done");
+}
+
+static void copy_tree(void)
+{
+    copy_tree_inner();
+    if (g_iso) {
+        iso_close(g_iso);
+        g_iso = NULL;
+    }
 }
 
 /* Windows' folder picker, then the copy (a thread of its own: the menu keeps drawing) */
@@ -355,9 +414,19 @@ static DWORD WINAPI import_thread(LPVOID unused)
         CoUninitialize();
         return 0;
     }
-    IFileOpenDialog_SetOptions(d, FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
-    IFileOpenDialog_SetTitle(d, g_jp ? L"Pick your Rockman DASH folder (with ROCKMAN.EXE)"
-                                     : L"Pick your Mega Man Legends folder (with MEGAMAN.EXE)");
+    if (g_pick_image) {   /* a disc image of the game's own CD (isofs.h) */
+        static const COMDLG_FILTERSPEC TYPES[] = {
+            { L"Disc images (*.iso, *.bin, *.img, *.mdf, *.cue)", L"*.iso;*.bin;*.img;*.mdf;*.cue" },
+            { L"All files", L"*.*" } };
+        IFileOpenDialog_SetOptions(d, FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST);
+        IFileOpenDialog_SetFileTypes(d, 2, TYPES);
+        IFileOpenDialog_SetTitle(d, g_jp ? L"Pick the disc image of your Rockman DASH CD"
+                                         : L"Pick the disc image of your Mega Man Legends CD");
+    } else {
+        IFileOpenDialog_SetOptions(d, FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+        IFileOpenDialog_SetTitle(d, g_jp ? L"Pick your Rockman DASH folder (with ROCKMAN.EXE)"
+                                         : L"Pick your Mega Man Legends folder (with MEGAMAN.EXE)");
+    }
     hr = IFileOpenDialog_Show(d, g_owner);
     if (SUCCEEDED(hr))
         hr = IFileOpenDialog_GetResult(d, &item);
@@ -367,7 +436,7 @@ static DWORD WINAPI import_thread(LPVOID unused)
         log_printf("gamefiles: picked %s", g_src);
         copy_tree();
     } else if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
-        strcpy_s(g_msg, sizeof g_msg, "No folder picked");
+        strcpy_s(g_msg, sizeof g_msg, g_pick_image ? "No disc image picked" : "No folder picked");
         g_state = IMPORT_CANCELLED;
     } else
         fail("That folder can't be used (it isn't on a drive?)");
@@ -394,6 +463,7 @@ void gamefiles_import_from(const char *src, const char *dir, int jp)
     strcpy_s(g_dest, sizeof g_dest, dir);
     g_jp = jp;
     g_keep = 1;
+    g_pick_image = 0;
     g_done = g_total = 0;
     strcpy_s(g_msg, sizeof g_msg, "Looking through the folder");
     g_state = IMPORT_PICKING;
@@ -413,6 +483,7 @@ int gamefiles_can_import(void)
 void gamefiles_import_begin(const char *dir, int jp)
 {
     HANDLE t;
+    g_pick_image = 0;
     strcpy_s(g_dest, sizeof g_dest, dir);
     g_jp = jp;
     g_done = g_total = 0;
@@ -421,6 +492,30 @@ void gamefiles_import_begin(const char *dir, int jp)
                                      : "Pick your Mega Man Legends folder (with MEGAMAN.EXE)");
     g_state = IMPORT_PICKING;
     log_printf("gamefiles: the folder picker (the %s version, into %s)", jp ? "Japanese" : "US", g_dest);
+    t = CreateThread(NULL, 0, import_thread, NULL, 0, NULL);
+    if (t)
+        CloseHandle(t);
+    else
+        fail("Couldn't start the import");
+}
+
+int gamefiles_can_import_image(void)
+{
+    return 1;
+}
+
+/* the same, from a disc image of the game's CD (the picker takes a file) */
+void gamefiles_import_image_begin(const char *dir, int jp)
+{
+    HANDLE t;
+    g_pick_image = 1;
+    strcpy_s(g_dest, sizeof g_dest, dir);
+    g_jp = jp;
+    g_done = g_total = 0;
+    g_owner = GetForegroundWindow();
+    strcpy_s(g_msg, sizeof g_msg, "Pick the disc image of your game's CD");
+    g_state = IMPORT_PICKING;
+    log_printf("gamefiles: the disc image picker (the %s version, into %s)", jp ? "Japanese" : "US", g_dest);
     t = CreateThread(NULL, 0, import_thread, NULL, 0, NULL);
     if (t)
         CloseHandle(t);

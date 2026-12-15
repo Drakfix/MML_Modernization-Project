@@ -32,7 +32,11 @@ int gamefiles_can_import(void);                 /* this platform has one */
 void gamefiles_import_begin(const char *dir, int jp);
 /* its state now; status: a line for the screen; progress 0..1 while copying */
 int gamefiles_import_poll(char *status, size_t n, float *progress);
-/* RecompLauncher's setup step: the same import without the picker, from the folder src into dir, on a
+/* the same from a disc image of the game's own CD (.iso, or .bin with its .cue; isofs.h): where the
+   platform has it (Windows, Linux), its picker asks for the image */
+int gamefiles_can_import_image(void);
+void gamefiles_import_image_begin(const char *dir, int jp);
+/* RecompLauncher's setup step: the same import without the picker, from the folder src (or the disc image src) into dir, on a
    thread of its own (poll as above). Saves and settings already in dir are kept, the player's exe is
    copied again; nothing is asked. */
 void gamefiles_import_from(const char *src, const char *dir, int jp);
