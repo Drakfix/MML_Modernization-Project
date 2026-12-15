@@ -1727,6 +1727,38 @@ static HRESULT WINAPI dev_draw_prim(void **i, D3DPRIMITIVETYPE pt, DWORD fvf, LP
             return 0;
         }
     }
+    if (!d->tex && n == 4 && s.z_enable && !s.blend) {
+        /* The refractor shields (Cardon Sub-Gate, issue #31): flat saturated quads (yellow, red in Jyun) the
+           PC program draws opaque, where the PlayStation draws them semi-transparent and ever more
+           solid as Mega Man comes near. Alpha follows the depth of the quad: 0.9 right at it, 0.25
+           from about nine metres. They write no depth, so what stands behind shows through. */
+        const gfx_vertex *q = (const gfx_vertex *)verts;
+        uint32_t c = q[0].diffuse;
+        int cr = (c >> 16) & 255, cg = (c >> 8) & 255, cb = c & 255, mx = cr > cg ? cr : cg;
+        if (cb > mx)
+            mx = cb;
+        /* a saturated flat colour with one channel at zero (yellow in the Cardon Sub-Gate, red
+           in the Jyun dungeon), all four corners alike */
+        if ((c >> 24) == 0xFF && mx >= 0xD0 && (cr == 0 || cg == 0 || cb == 0) && q[1].diffuse == c &&
+            q[2].diffuse == c && q[3].diffuse == c && q[0].rhw < 5.0f) {
+            static gfx_vertex sv[4];
+            float z = (q[0].z + q[1].z + q[2].z + q[3].z) * 0.25f, al = 0.9f - (z - 0.07f) / 0.11f * 0.65f;
+            DWORD k;
+            if (al > 0.9f)
+                al = 0.9f;
+            if (al < 0.25f)
+                al = 0.25f;
+            for (k = 0; k < 4; k++) {
+                sv[k] = q[k];
+                sv[k].diffuse = (sv[k].diffuse & 0x00FFFFFFu) | ((uint32_t)(al * 255.0f) << 24);
+            }
+            verts = sv;
+            s.blend = 1;
+            s.src_blend = D3DBLEND_SRCALPHA;
+            s.dst_blend = D3DBLEND_INVSRCALPHA;
+            s.z_write = 0;
+        }
+    }
     /* the 3D world's depth counts for effects (not 2D overlays drawn in its buckets) */
     if ((g_cur_bucket == 3 || g_cur_bucket == 4) && s.z_enable) {
         const gfx_vertex *v0 = (const gfx_vertex *)(g_display_raw_verts ? g_display_raw_verts : verts);
