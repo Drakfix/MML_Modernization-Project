@@ -359,6 +359,17 @@ void gamefiles_import_begin(const char *dir, int jp)
     (void)jp;
 }
 
+int gamefiles_can_import_image(void)
+{
+    return 0;
+}
+
+void gamefiles_import_image_begin(const char *dir, int jp)
+{
+    (void)dir;
+    (void)jp;
+}
+
 int gamefiles_import_poll(char *status, size_t n, float *progress)
 {
     if (n)
