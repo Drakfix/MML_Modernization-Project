@@ -477,12 +477,31 @@ static int prepare_main(void)
     return launcher_prepare(root, game && *game ? game : NULL);
 }
 
+/* Started bare (double-clicked) where there is no game to run yet: the start menu, where the game is
+   imported, not the game's intro and the desktop. (The menu starts this program bare for the Standalone
+   engine, but then a game is there.) */
+static int nothing_to_run(void)
+{
+    char dir[MAX_PATH], *slash;
+    if (launcher_data()) {
+        strcpy_s(dir, sizeof dir, launcher_data());
+    } else {
+        GetModuleFileNameA(NULL, dir, sizeof dir);
+        slash = strrchr(dir, '\\');
+        if (slash)
+            *slash = 0;
+    }
+    return !gamefiles_version_ready(dir, 0) && !gamefiles_version_ready(dir, 1);
+}
+
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
     (void)inst; (void)prev; (void)show;
     if (cmd && strstr(cmd, "--prepare"))
         return prepare_main();
     if (cmd && strstr(cmd, "--menu"))
+        return start_menu_windows();
+    if (nothing_to_run())
         return start_menu_windows();
     return runner_main();
 }
