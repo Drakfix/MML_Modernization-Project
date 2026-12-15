@@ -2947,8 +2947,8 @@ static void on_player_turn_ret(regs_t *r)
 
 void controls_filter(pad_t *p)
 {
-    static int prev_roll, last_ft = -1, ft_stale, req_age;
-    int ddx, ddy, fresh, roll, aiming;
+    static int prev_roll, last_ft = -1, ft_stale, req_age, special_wait;
+    int ddx, ddy, fresh, roll, aiming, special_held;
     unsigned acts;
     WORD out;
 
@@ -2963,6 +2963,31 @@ void controls_filter(pad_t *p)
         rail_filter(p);
         return;
     }
+    /* flags set by the frame hook go stale when it stops running (pause, transitions) */
+    if (frame_tick == last_ft) {
+        if (ft_stale < 1000)
+            ft_stale++;
+    } else {
+        ft_stale = 0;
+        last_ft = frame_tick;
+    }
+    fresh = ft_stale < STALE_POLLS;
+
+    /* A special weapon button that closes a text box or a menu (it is the game's own cancel / talk
+     * key there) must not also fire the weapon the moment Mega Man is free again, as in the original
+     * game: a press held while he can't shoot waits for its release (issue #36). */
+    {
+        unsigned a = actions_of(p) | (unsigned)g_kbm_acts;
+        int pst = P8(PL_STATE);
+        int blocked = !orbit_live() || !fresh || (P8(PL_INPUT_FLAGS) & 0x60) ||
+                      !(pst <= 2 || pst == 6 || pst == 7 || pst == 8);
+        special_held = ACT(a, ACT_SPECIAL) != 0;
+        if (blocked)
+            special_wait = special_held;
+        else if (!special_held)
+            special_wait = 0;
+    }
+
     if (!orbit_live()) {
         /* menus and the classic camera keep the game's own keys; the bound Menu and
          * Select keys still work there (the key that opened a menu also closes it) and
@@ -2982,16 +3007,6 @@ void controls_filter(pad_t *p)
         return;
     }
 
-    /* flags set by the frame hook go stale when it stops running (pause, transitions) */
-    if (frame_tick == last_ft) {
-        if (ft_stale < 1000)
-            ft_stale++;
-    } else {
-        ft_stale = 0;
-        last_ft = frame_tick;
-    }
-    fresh = ft_stale < STALE_POLLS;
-
     /* physical buttons -> actions -> the virtual buttons the game's bindings expect */
     acts = actions_of(p) | (unsigned)g_kbm_acts;
     roll = ACT(acts, ACT_ROLL) != 0;
@@ -3002,7 +3017,7 @@ void controls_filter(pad_t *p)
     if (ACT(acts, ACT_JUMP))    out |= BTN_A;      /* Cross */
     /* camera aim: a shot waits (briefly) until Mega Man has turned to the camera's way */
     if (ACT(acts, ACT_SHOOT) && aim_ready)   out |= BTN_X;      /* Square: buster */
-    if (ACT(acts, ACT_SPECIAL) && aim_ready) out |= BTN_B;      /* Triangle: special weapon */
+    if (ACT(acts, ACT_SPECIAL) && aim_ready && !special_wait) out |= BTN_B;      /* Triangle: special weapon */
     if (ACT(acts, ACT_TALK))    out |= BTN_Y;      /* Circle: talk / check / walk */
     if (ACT(acts, ACT_MENU))    out |= BTN_START;
     if (ACT(acts, ACT_SELECT))  out |= BTN_BACK;
