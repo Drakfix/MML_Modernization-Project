@@ -20,7 +20,7 @@ music and voices always come from your copy. It does include a translation of th
 program code (see [How it works](#how-it-works)), which only runs with the files of your own
 copy.
 
-**Current version: 0.9.14 beta.** What changed in each version is listed in the
+**Current version: 0.9.15 beta.** What changed in each version is listed in the
 [release notes](../../releases). The 0.1 releases are kept on the
 [`legacy-0.1`](../../tree/legacy-0.1) branch and are no longer maintained.
 
@@ -200,6 +200,8 @@ https://github.com/user-attachments/assets/fb09b2bd-8df2-4b71-be05-b0ba29e5be6a
 - **Quick save** (F6, or Back + RB) to a dedicated slot.
 - **Separate volumes** for music, sound effects and voices. Music can go up to 400% for the quiet
   tracks some audio mods use, without distorting.
+- **Continuous music:** going into an area with the same track, such as a shop, keeps it playing.
+- **Cheat menu** (optional, off by default): F3, or Back + LB. Cheats belong to each save.
 - **Faster room transitions** (optional): 2, 4 or 8 times faster.
 - **All difficulties from the start** (optional). Saves are not changed.
 - **Updates** from the start menu, and an FPS counter if you want one.
@@ -439,6 +441,7 @@ shared with the PC saves.
 | Back | Select |
 | Back + Start | Settings menu |
 | Back + RB | Quick save |
+| Back + LB | Cheat menu (when turned on) |
 | Back (hold, title screen) | Back to the start menu |
 
 In the start menu, **Start** plays and **B** quits. On Android, the system's **Back** button
@@ -464,6 +467,7 @@ closes the settings menu, or closes the game when pressed twice.
 | Middle click | Swap shoulders (over-the-shoulder camera) |
 | F5 | Modern controls on/off |
 | F1 | Settings menu |
+| F3 | Cheat menu (when turned on) |
 | F6 | Quick save |
 | F2 (hold, title screen or settings menu) | Back to the start menu |
 | F4 (hold, settings menu) | Quit the game |
@@ -565,7 +569,7 @@ list. To return to it from the game, hold Back (or F2) on the title screen.
 
 | Page | Settings |
 |------|----------|
-| Game | Version to play, game import, English subtitles, voice language, localization names, music, effects and voice volume, start menu at launch, intro video, title screen hints, room transitions, all difficulties, updates |
+| Game | Version to play, game import, English subtitles, voice language, localization names, music, effects and voice volume, continuous music, start menu at launch, intro video, title screen hints, room transitions, all difficulties, cheat menu, updates |
 | Display | Graphics API, display mode, render resolution, aspect ratio, frame rate, FPS counter, V-Sync, executable |
 | Graphics | Anti-aliasing, texture filtering, upscaling filter, shader preset and input resolution, fog distance, draw distance, level of detail, texture replacement and dump, animation blending, HUD size |
 | Controls | Control scheme, modern controls on launch, input API, confirm button (Rockman DASH), button prompts, touch controls and opacity, camera sensitivity and inversion, stick dead zone, light stick tilt, dodge roll speed, Jet Skates speed, mouse sensitivity |
