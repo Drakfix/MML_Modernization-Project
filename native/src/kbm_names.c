@@ -9,7 +9,7 @@
 #include "kbm.h"
 
 static const struct { const char *name; int vk; } g_key_names[] = {
-    { "SPACE", VK_SPACE }, { "TAB", VK_TAB }, { "ENTER", VK_RETURN }, { "BACKSPACE", VK_BACK },
+    { "SPACE", VK_SPACE }, { "TAB", VK_TAB }, { "ESC", VK_ESCAPE }, { "ENTER", VK_RETURN }, { "BACKSPACE", VK_BACK },
     { "CAPSLOCK", VK_CAPITAL }, { "LSHIFT", VK_LSHIFT }, { "RSHIFT", VK_RSHIFT },
     { "LCTRL", VK_LCONTROL }, { "RCTRL", VK_RCONTROL }, { "LALT", VK_LMENU }, { "RALT", VK_RMENU },
     { "UP", VK_UP }, { "DOWN", VK_DOWN }, { "LEFT", VK_LEFT }, { "RIGHT", VK_RIGHT },

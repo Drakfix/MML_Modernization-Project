@@ -269,7 +269,7 @@ static const choice CH_ACTION[] = { { "Jump", "=jump" }, { "Shoot", "=shoot" }, 
 #define BTN_HELP "What this button does with the modern controls. With the original controls the game uses its own " \
     "1997 layout."
 #define KEY_HELP "This action's key with mouse and keyboard (modern controls): " OK_KEY " and then the new key or " \
-    "mouse button (Esc or " PT_B " cancels). A second key, such as the arrows for moving, stays as it is."
+    "mouse button (Esc or " PT_B " cancels; hold Esc to bind Esc itself). A second key, such as the arrows for moving, stays as it is."
 #define START_AIM_HELP "Camera: firing turns Mega Man toward where the camera looks, so shots go there, up and down " \
     "included. Character: shots go where Mega Man faces, as in the original."
 #define START_XH_HELP "Marks where your shots go when they follow the camera. While aiming: with camera aim it " \
@@ -745,7 +745,7 @@ static const char *key_label(const char *name)
 {
     static const struct { const char *name, *label; } L[] = {
         { "MOUSE1", "Left click" }, { "MOUSE2", "Right click" }, { "MOUSE3", "Middle click" },
-        { "MOUSE4", "Mouse 4" }, { "MOUSE5", "Mouse 5" }, { "LSHIFT", "Left Shift" }, { "RSHIFT", "Right Shift" },
+        { "ESC", "Esc" }, { "MOUSE4", "Mouse 4" }, { "MOUSE5", "Mouse 5" }, { "LSHIFT", "Left Shift" }, { "RSHIFT", "Right Shift" },
         { "LCTRL", "Left Ctrl" }, { "RCTRL", "Right Ctrl" }, { "LALT", "Left Alt" }, { "RALT", "Right Alt" },
         { "SPACE", "Space" }, { "TAB", "Tab" }, { "ENTER", "Enter" }, { "BACKSPACE", "Backspace" },
         { "CAPSLOCK", "Caps Lock" }, { "UP", "Up" }, { "DOWN", "Down" }, { "LEFT", "Left" }, { "RIGHT", "Right" },
@@ -765,10 +765,20 @@ static void key_capture(WORD buttons)
 {
     const item *it = &g_items[M.cap - 1];
     int vk, any = buttons != 0;
+    static DWORD esc_since;   /* when Esc went down (0: not held): a short press cancels, holding binds it */
 #ifdef _WIN32
     if (!kbm_foreground())
         return;
 #endif
+    if (!M.cap_armed || !(GetAsyncKeyState(VK_ESCAPE) & 0x8000)) {
+        if (esc_since && M.cap_armed) {   /* let go before the hold was up: cancel */
+            esc_since = 0;
+            M.cap = 0;
+            M.block = 1;
+            return;
+        }
+        esc_since = 0;
+    }
     if (M.cap_armed && (buttons & BTN_B)) {
         M.cap = 0;
         M.block = 1;
@@ -781,10 +791,12 @@ static void key_capture(WORD buttons)
         any = 1;
         if (!M.cap_armed)
             break;
-        if (vk == VK_ESCAPE) {
-            M.cap = 0;
-            M.block = 1;
-            return;
+        if (vk == VK_ESCAPE) {   /* held for a second it is the key (to bind Esc itself) */
+            if (!esc_since)
+                esc_since = GetTickCount() | 1;
+            if (GetTickCount() - esc_since < 1000)
+                return;
+            esc_since = 0;
         }
         if (!kbm_vk_name(vk, name, sizeof name))
             continue;   /* (Shift, Ctrl and Alt also show as their either-side codes) */
