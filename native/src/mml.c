@@ -63,7 +63,7 @@
 #include "gamefiles.h"
 #include "widecull.h"
 #include "volume.h"
-#include "bgmlog.h"
+#include "music_keep.h"
 
 
 static char g_game_dir[MAX_PATH];   /* the playing version's folder: its program, data and saves */
@@ -959,7 +959,7 @@ void mml_init(void)
     }
     ambience_install(g_ini);   /* room ambience loops ([general] ambience_loop) */
     volume_install(g_ini);     /* music, effect and voice volumes ([general] music_volume, ...) */
-    bgmlog_install(g_ini);     /* [debug] bgm_log: the music the game starts */
+    music_keep_install(g_ini); /* music carries on between areas; [debug] bgm_log */
     {   /* the Japanese names in the US text: the dialogue as it loads, the labels, the subtitles below */
         char nm[16];
         ini_string("general", "names", "us", nm, sizeof nm);

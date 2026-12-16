@@ -245,6 +245,8 @@ static const choice CH_ENGINE[] = { { "Original (32-bit)", "general.engine=class
 static const choice CH_INTRO[] = { { "Play", "general.intro=play" }, { "Skip", "general.intro=skip" } };
 static const choice CH_NAMES[] = { { "US", "general.names=us" }, { "Japanese", "general.names=japanese" } };
 static const choice CH_STARTMENU[] = { { "Show", "general.start_menu=1" }, { "Skip", "general.start_menu=0" } };
+/* [general] music_continue: an area with the same track keeps it playing (music_keep.c) */
+static const choice CH_MUSICCONT[] = { { "On", "general.music_continue=1" }, { "Off", "general.music_continue=0" } };
 static const choice CH_HINTS[] = { { "On", "general.title_hints=1" }, { "Off", "general.title_hints=0" } };
 static const choice CH_CONTROLS[] = { { "Modern", "controls.mode=modern" }, { "Original (1997)", "controls.mode=vanilla" } };
 static const choice CH_ORBIT[] = { { "Off", "controls.orbit_start=0" }, { "On", "controls.orbit_start=1" } };
@@ -319,6 +321,9 @@ static const item g_start_items[] = {
       "machines, menu sounds and the forest's ambience." },
     { PAGE_FILES, IT_VOICE_VOL, "Voice volume", "The volume of the voice acting in cutscenes and conversations, in "
       "either voice language." },
+    { PAGE_FILES, IT_CHOICE, "Continuous music", "On: going into an area with the same music, such as a shop, keeps "
+      "the track playing. Off: every new area starts its track from the beginning, as in the original.",
+      CH_MUSICCONT, NCH(CH_MUSICCONT) },
     { PAGE_FILES, IT_SECTION, "Launch" },
     { PAGE_FILES, IT_CHOICE, "Start menu at launch", "Show opens this menu every time. Skip starts the game straight "
       "away with the saved settings. To come back here, hold " PT_BACK " (controller) or F2 (keyboard) on the game's "
