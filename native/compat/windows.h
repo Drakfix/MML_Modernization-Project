@@ -219,6 +219,7 @@ typedef struct IUnknown { void **lpVtbl; } IUnknown, *LPUNKNOWN;
 #define VK_ESCAPE                            0x0000001Bu
 #define VK_F1                                0x00000070u
 #define VK_F2                                0x00000071u
+#define VK_F3                                0x00000072u
 #define VK_F4                                0x00000073u
 #define VK_F5                                0x00000074u
 #define VK_F6                                0x00000075u
