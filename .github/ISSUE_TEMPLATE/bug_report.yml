@@ -87,8 +87,8 @@ body:
       label: Does it also happen in the unmodified game?
       options:
         - Not tested
-        - No
-        - Yes
+        - "No"
+        - "Yes"
         - Not applicable
     validations:
       required: true
