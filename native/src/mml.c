@@ -189,6 +189,29 @@ void mml_zoom(float z)
     GVAR(float, G_GTE_NEAR) = h * GVAR(float, G_NEAR_FACTOR);
 }
 
+/* Roll's Special Weapons menus (Change / Enhance Weapon): the pods and the weapon preview are 3D
+ * pieces the game places against its 2D frames with the room's own H (384). Our closer_factor pulls
+ * H in for the wider picture, which moved the pods and the model toward the screen centre (lower, for
+ * the ones above it) so they no longer fit their frames (issue #52). While the menu is up the view
+ * is zoomed back to the game's H. The menu's state is the byte at 0x55FD16 (2 = Change Weapon,
+ * 3 = Enhance), 0 outside it. g_roll_menu is also read by ddshim.c, which hides the pole. */
+volatile int g_roll_menu;
+static int g_menu_zoomed;
+
+static void roll_menu_frame(void)
+{
+    uint8_t kind = GVAR(uint8_t, 0x55FD16u);
+    int on = kind == 2 || kind == 3;
+    g_roll_menu = on;
+    if (on && !g_menu_zoomed && g_widescreen_on && g_closer > 0.0f && g_closer < 1.0f) {
+        mml_zoom(1.0f / g_closer);
+        g_menu_zoomed = 1;
+    } else if (!on && g_menu_zoomed) {
+        mml_zoom(1.0f);
+        g_menu_zoomed = 0;
+    }
+}
+
 static void install_widescreen(void)
 {
     static const uintptr_t x_sites[] = { 0x4EEEED, 0x4EEF21, 0x4EEF8D, 0x4F0685, 0x4F07EE };
@@ -641,6 +664,7 @@ static void on_frame(regs_t *r)
             while ((b.QuadPart - a.QuadPart) * 1000 < (LONGLONG)slow * f.QuadPart);
         }
     }
+    roll_menu_frame();
     if (g_interp_on)
         gte_capture_frame_end();
     if (g_bglayer_on)

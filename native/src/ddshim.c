@@ -1591,12 +1591,30 @@ static int is_ground(const device *d, const gfx_vertex *v, DWORD n)
     return n != 0;
 }
 
+/* Roll's van: the column that stands between the camera and Roll. In the Special Weapons menus it
+ * covers her (as does the tool hanging beside it), so their polygons are left out (only there). They are the faces of the van's wall
+ * texture whose texture coordinates lie on the pipe and the hanging tool (u .79 to .945, v 0 to .25 of the 256x256 page). */
+extern volatile int g_roll_menu;
+
+static int hide_van_pole(const device *d, const gfx_vertex *v, int n)
+{
+    int k;
+    if (!g_roll_menu || !d->tex || n < 3)
+        return 0;
+    for (k = 0; k < n; k++)
+        if (v[k].u < 0.79f || v[k].u > 0.945f || v[k].v < 0.0f || v[k].v > 0.25f)
+            return 0;
+    return d->tex->sig == 0xD0D2F59Eu;
+}
+
 /* a finished draw to the recorder, with the packets the game queued for after its walk put back in
    their place (deferred.c). ground: is_ground of the game's own vertices */
 static void emit(const device *d, const gfx_state *s, int ground, int pt, const gfx_vertex *v, const rec_prev *prev,
                  int n)
 {
     gfx_tex *tex = d->tex ? d->tex->tex : NULL;
+    if (hide_van_pole(d, v, n))
+        return;
     if (g_cur_deferred) {
         if (g_cur_bucket == 4)
             deferred_occlude(v, n);
