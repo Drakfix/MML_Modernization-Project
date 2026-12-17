@@ -2164,58 +2164,11 @@ static int skate_update(void)
     return 0;
 }
 
-/* Issue #51: the skating sound. The game restarts sound 0x8F (a short one-shot) every update, but
- * only on the straight (anim 0x39): in a lean (0x3C / 0x3D) its two checks never pass, so the sound
- * runs out and the engine falls silent for as long as he carves. The stock turn does the same;
- * with the stick, small corrections lean him all the time. Play it in the lean too. */
-#define G_FN_PLAY_SOUND     GA(0x4D89E4u)   /* FUN_004D89E4(EAX id, EDX 0): sound by ID */
-#define SKATE_SOUND_ENGINE  0x8Fu
-#ifndef MML_RUNNER
-static uint32_t g_fn_play_sound;   /* G_FN_PLAY_SOUND in the running program (controls_install) */
-static __declspec(naked) void play_sound_thunk(void)   /* called as __cdecl (id) */
-{
-    __asm {
-        push ebx
-        push esi
-        push edi
-        push ebp
-        mov eax, [esp + 20]
-        xor edx, edx
-        xor ebx, ebx
-        mov esi, g_fn_play_sound
-        call esi
-        pop ebp
-        pop edi
-        pop esi
-        pop ebx
-        ret
-    }
-}
-#endif
-
-static void play_sound(uint32_t id)
-{
-    if (recomp_in_shim()) {
-        uint32_t regs[4];
-        regs[0] = id, regs[1] = regs[2] = regs[3] = 0;
-        recomp_call_watcall(G_FN_PLAY_SOUND, regs, 0, NULL);
-        return;
-    }
-#ifndef MML_RUNNER
-    ((void(__cdecl *)(uint32_t))(void *)play_sound_thunk)(id);
-#endif
-}
-
 /* player_apply_velocity on skates: analog speed, carving; a skate jump keeps its speed */
 static void skate_velocity(regs_t *r, int st)
 {
     int sub = P8(PL_SUBSTATE);
     if (st == 3 && (sub == 3 || sub == 4)) {
-        {
-            int lean_id = P8(PL_ANIM_ID);
-            if (lean_id == 0x3C || lean_id == 0x3D)
-                play_sound(SKATE_SOUND_ENGINE);
-        }
         int top = SKATE_STOCK * g_skate_max / 100, low = SKATE_STOCK * g_skate_min / 100, want = 0;
         int fs = frame_step(), sharp = 0;
         if (move_active) {
@@ -3519,7 +3472,6 @@ void controls_install(int modern, int intro_pad_skip)
         static const uint8_t apply_local_call[] = { 0xE8, 0xF8, 0x42, 0xF8, 0xFF };   /* call player_apply_local_velocity */
 #ifndef MML_RUNNER
         g_fn_try_shoot = G_FN_TRY_SHOOT;
-        g_fn_play_sound = G_FN_PLAY_SOUND;
 #endif
         if (!hook_mid(G_SITE_PRE_CALL, sizeof handler_call, handler_call, on_pre_handler) ||
             !hook_mid(G_SITE_STATE_CALL, sizeof handler_call, handler_call, on_state_handler) ||
