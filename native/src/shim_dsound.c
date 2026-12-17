@@ -118,6 +118,7 @@ typedef struct {
     uint32_t mem, size;           /* guest sample memory */
     int channels, bits, rate, align;
     int playing, looping;
+    int tail;                     /* frames left of the grace after a notified one-shot ended (see mix_buffer) */
     uint64_t pos;                 /* frames, 32.32 fixed point */
     int32_t volume, pan;          /* DirectSound units (hundredths of a dB) */
     int cat, stream;              /* music / effect / voice (volume.h, from its last Play); refilled */
@@ -254,6 +255,14 @@ static void mix_buffer(dsbuf *b, float *out, int frames)
     int i, stereo = b->channels == 2;
     if (!nframes)
         return;
+    if (b->tail > 0) {   /* ended, still "playing" for a moment: silence */
+        b->tail -= frames;
+        if (b->tail <= 0) {
+            b->tail = 0;
+            b->playing = 0;
+        }
+        return;
+    }
     for (i = 0; i < frames; i++) {
         uint32_t f0 = (uint32_t)(b->pos >> 32), f1 = f0 + 1;
         float t = (float)(uint32_t)b->pos * (1.0f / 4294967296.0f), l, r;
@@ -276,8 +285,16 @@ static void mix_buffer(dsbuf *b, float *out, int frames)
                 b->pos -= end;
             } else {   /* the end: stopped, back at the start (as Windows does) */
                 notify_span(b, start_byte, b->size - start_byte);
-                b->playing = 0;
+                /* The game starts the second part of a two-part sound (the skates' engine) when it sees
+                   the first one's notification, once per frame, and only if the first still plays: the
+                   notification sits ~20 ms before the end, a frame is 33 ms. So keep it reported as
+                   playing (silent) for a quarter second (issue #51). */
                 b->pos = 0;
+                if (b->nnotify) {
+                    b->tail = OUT_RATE / 4;
+                } else {
+                    b->playing = 0;
+                }
                 notify_stop(b);
                 return;
             }
@@ -536,6 +553,7 @@ static uint32_t b_play(const uint32_t *a)
     b->cat_gain = volume_gain(cat, b->stream, b->peak);
     set_gains(b);
     b->looping = (a[3] & DSBPLAY_LOOPING) != 0;
+    b->tail = 0;
     b->playing = 1;
     unlock();
     DLOG("dsound: play %d%s at %u", (int)(b - g_buf), b->looping ? " looping" : "", (uint32_t)(b->pos >> 32) * (uint32_t)b->align);
@@ -606,6 +624,7 @@ static uint32_t b_stop(const uint32_t *a)
     if (!b)
         return DSERR_INVALIDPARAM;
     lock();
+    b->tail = 0;
     if (b->playing) {
         b->playing = 0;
         notify_stop(b);
