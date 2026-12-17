@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "guest.h"
+#include "lockon.h"
 #include "log.h"
 #include "toast.h"
 
@@ -28,6 +29,9 @@ typedef struct {
 } tex_copy;
 
 static int g_on, g_armed, g_key_was, g_ndraw;
+static int g_burst_len = 1, g_burst_left;   /* frames per request, and those still to record after this one */
+static int g_auto_count;                    /* requests made by capture_request (capped) */
+static char g_why[160];
 static char g_root[MAX_PATH], g_dir[MAX_PATH];
 static FILE *g_f;
 static tex_copy g_tex[MAX_TEX];
@@ -41,6 +45,32 @@ void capture_install(const char *game_dir, int on)
         return;
     _snprintf_s(g_root, sizeof g_root, _TRUNCATE, "%s", game_dir);
     log_printf("capture: F8 records a frame to %s\\capture", g_root);
+}
+
+/* [debug] capture_on_hit: the game asks for a capture (an enemy was hit) without the key. frames =
+ * how many consecutive frames to record per request (the flash lasts a few). Each frame is about 15 MB,
+ * so a game run takes at most MAX_AUTO requests. Returns 1 when it was taken up. */
+#define MAX_AUTO 20
+
+void capture_set_burst(int frames)
+{
+    g_burst_len = frames < 1 ? 1 : frames > 8 ? 8 : frames;
+}
+
+int capture_request(const char *why)
+{
+    if (!g_on || g_f || g_armed || g_burst_left > 0)
+        return 0;
+    if (g_auto_count >= MAX_AUTO) {
+        if (g_auto_count++ == MAX_AUTO)
+            log_printf("capture: %d automatic captures taken, no more this run", MAX_AUTO);
+        return 0;
+    }
+    g_auto_count++;
+    g_armed = 1;
+    g_burst_left = g_burst_len - 1;
+    _snprintf_s(g_why, sizeof g_why, _TRUNCATE, "%s", why ? why : "");
+    return 1;
 }
 
 static int find_tex(const gfx_tex *t)
@@ -111,10 +141,10 @@ void capture_draw(int prim, const gfx_vertex *v, int count)
     t = g_cur_tex ? find_tex(g_cur_tex) : -1;
     if (t >= 0)
         g_tex[t].used = 1;
-    fprintf(g_f, "draw %d prim %d n %d tex %d blend %d %d %d z %d %d %d alpha %d %d %d fog %d %06X %g %g\n",
+    fprintf(g_f, "draw %d prim %d n %d tex %d blend %d %d %d z %d %d %d alpha %d %d %d fog %d %06X %g %g spec %d\n",
             g_ndraw++, prim, count, g_cur_tex ? t : -2, s->blend, s->src_blend, s->dst_blend, s->z_enable,
             s->z_write, s->z_func, s->alpha_test, s->alpha_func, s->alpha_ref, s->fog, s->fog_color,
-            s->fog_start, s->fog_end);
+            s->fog_start, s->fog_end, s->specular);
     for (i = 0; i < count; i++)
         fprintf(g_f, "  %.2f %.2f %.7f %.7f %08X %08X %.5f %.5f\n", v[i].x, v[i].y, v[i].z, v[i].rhw,
                 v[i].diffuse, v[i].specular, v[i].u, v[i].v);
@@ -241,6 +271,14 @@ static void begin(void)
     if (fopen_s(&g_f, path, "w"))
         g_f = NULL;
     g_ndraw = 0;
+    if (g_why[0]) {   /* what asked for it */
+        FILE *w = NULL;
+        _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\why.txt", g_dir);
+        if (!fopen_s(&w, path, "w") && w) {
+            fprintf(w, "%s\n", g_why);
+            fclose(w);
+        }
+    }
 }
 
 void capture_frame_end(void)
@@ -255,12 +293,22 @@ void capture_frame_end(void)
         fclose(g_f);
         g_f = NULL;
         write_textures();
-        log_printf("capture: %d draws saved to %s", g_ndraw, g_dir);
+        log_printf("capture: %d draws saved to %s%s%s", g_ndraw, g_dir, g_why[0] ? " : " : "", g_why);
+        if (g_burst_left > 0) {   /* a burst: the next frame follows at once */
+            g_burst_left--;
+            begin();
+            return;
+        }
+        if (g_why[0]) {   /* asked for by the game: no toast or beep over the picture, a sound would stall it */
+            g_why[0] = 0;
+            return;
+        }
         _snprintf_s(text, sizeof text, _TRUNCATE, "%s", strrchr(g_dir, '\\') + 1);
         toast_post(TOAST_ICON_SAVE, TOAST_GOOD, "FRAME CAPTURED", text, NULL);
         MessageBeep(MB_OK);
         return;
     }
+    lockon_hit_poll();   /* [debug] capture_on_hit: an enemy took a hit during this frame */
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     key = pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F8) & 0x8000) != 0;
     if (key && !g_key_was)
@@ -288,5 +336,7 @@ void capture_clear(const gfx_rect *r, int color_too, uint32_t color, int depth_t
 }
 void capture_draw(int prim, const gfx_vertex *v, int count) { (void)prim; (void)v; (void)count; }
 void capture_frame_end(void) {}
+void capture_set_burst(int frames) { (void)frames; }
+int capture_request(const char *why) { (void)why; return 0; }
 
 #endif

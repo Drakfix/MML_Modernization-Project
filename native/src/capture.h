@@ -10,3 +10,7 @@ void capture_state(const gfx_state *s);
 void capture_texture(const gfx_tex *t);
 void capture_clear(const gfx_rect *r, int color_too, uint32_t color, int depth_too, float depth);
 void capture_draw(int prim, const gfx_vertex *v, int count);
+/* [debug] capture_on_hit (lockon.c asks): record `frames` consecutive frames without the key. why goes
+ * to why.txt in the capture folder. 0 = not taken (capture off, busy, or the cap of 40 reached). */
+void capture_set_burst(int frames);
+int capture_request(const char *why);

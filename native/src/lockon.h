@@ -11,6 +11,9 @@ void lockon_frame(void);             /* once per frame before the walker: draws 
 int lockon_owns(const void *pkt);    /* reticle packets */
 /* the cheats one_hit, no_damage (Infinite health) and max_buster (cheats.c) */
 void lockon_debug_damage(int one_hit, int no_damage, int max_buster);
+/* [debug] capture_on_hit = frames per capture (0 = off): a capture each time an enemy is hit */
+void lockon_hit_capture(int frames);
+void lockon_hit_poll(void);          /* at each present (capture.c), the second look at the enemies' damage */
 void lockon_test_reticle(int on);    /* dev: draw the reticle on Mega Man ([debug] lock_test) */
 unsigned lockon_alpha(void);         /* reticle opacity the renderer applies (0..255) */
 void lockon_set_color(unsigned rgb);  /* 0xRRGGBB */

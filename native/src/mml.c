@@ -1025,7 +1025,11 @@ void mml_init(void)
                 lod_no_subdiv();
         }
     }
-    capture_install(g_game_dir, GetPrivateProfileIntA("debug", "capture", 0, g_ini));
+    {   /* [debug] capture_on_hit=N (needs no capture=1): a capture of N frames each time an enemy is hit */
+        int on_hit = GetPrivateProfileIntA("debug", "capture_on_hit", 0, g_ini);
+        capture_install(g_game_dir, GetPrivateProfileIntA("debug", "capture", 0, g_ini) || on_hit > 0);
+        lockon_hit_capture(on_hit);
+    }
     texreplace_init(g_home, GetPrivateProfileIntA("textures", "replace", 1, g_ini),
                     GetPrivateProfileIntA("textures", "dump", 0, g_ini));
     /* (the facing fix there is always on; [debug] clip_uv=0 only drops the exact coordinates) */

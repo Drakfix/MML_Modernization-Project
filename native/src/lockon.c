@@ -23,8 +23,10 @@
 #include <windows.h>
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
+#include "capture.h"
 #include "cheats.h"
 #include "display.h"
 #include "game.h"
@@ -248,9 +250,107 @@ static void debug_damage(void)
     }
 }
 
+/* [debug] capture_on_hit: take a capture (capture.c) when an enemy is hit, for the white flash and
+ * shadow bugs that last a few frames. The game's hit resolution (0x4E07D1..0x4E085E) adds the attack
+ * word's low 16 bits to the first dword of the victim's record (the owner of its hit volume) and the
+ * enemy's update consumes it. The volume table is empty again by the present, so the enemies' records
+ * are listed here at the hook (they are the ones in this frame's table) and their damage words are read
+ * at the hook and again at the present (lockon_hit_poll); a word that is new since the last look counts
+ * as a hit. MML_HIT_LOG=1 logs what is seen. */
+static int g_hit_on, g_hit_log = -1;
+static struct { uint32_t rec, id, val; } g_hit_seen[MAX_CAND];
+static int g_hit_nseen;
+static DWORD g_hit_last;
+
+void lockon_hit_capture(int frames)
+{
+    g_hit_on = frames > 0;
+    if (g_hit_on) {
+        capture_set_burst(frames);
+        log_printf("debug: capture_on_hit=%d", frames);
+    }
+}
+
+static int hit_active(void)
+{
+    if (g_hit_log < 0) {
+        char v[8] = "";
+        GetEnvironmentVariableA("MML_HIT_LOG", v, sizeof v);
+        g_hit_log = v[0] == '1';
+    }
+    return g_hit_on || g_hit_log == 1;
+}
+
+/* read every listed record's damage word */
+static void hit_check(const char *when)
+{
+    int k, found = -1;
+    for (k = 0; k < g_hit_nseen; k++) {
+        uint32_t val = GVAR(uint32_t, g_hit_seen[k].rec) & 0xffff;
+        if (val && val != g_hit_seen[k].val && found < 0)
+            found = k;
+        if (g_hit_log == 1 && val != g_hit_seen[k].val)
+            log_printf("hit: %s rec %06X id %02X damage word %04X (was %04X) +0 %08X +4 %08X", when,
+                       g_hit_seen[k].rec, g_hit_seen[k].id, val, g_hit_seen[k].val,
+                       GVAR(uint32_t, g_hit_seen[k].rec), GVAR(uint32_t, g_hit_seen[k].rec + 4));
+        g_hit_seen[k].val = val;
+    }
+    if (found >= 0 && g_hit_on && GetTickCount() - g_hit_last > 1500) {
+        char why[160];
+        _snprintf_s(why, sizeof why, _TRUNCATE, "enemy hit (%s): id %02X rec %06X damage %u", when,
+                    (unsigned)g_hit_seen[found].id, g_hit_seen[found].rec, (unsigned)g_hit_seen[found].val);
+        if (capture_request(why))
+            g_hit_last = GetTickCount();
+    }
+}
+
+/* at the hook: this frame's enemies (hostile volumes, one record each), then the check */
+static void hit_scan(void)
+{
+    uint32_t n = GVAR(uint32_t, G_VOLUME_COUNT), i;
+    uint8_t side = GVAR(uint8_t, G_PLAYER_SIDE_MASK);
+    static struct { uint32_t rec, id, val; } old[MAX_CAND];
+    int nold = g_hit_nseen, k;
+    memcpy(old, g_hit_seen, sizeof(old[0]) * nold);
+    g_hit_nseen = 0;
+    if (n <= 512) {
+        for (i = 0; i < n && g_hit_nseen < MAX_CAND; i++) {
+            const uint8_t *e = (const uint8_t *)GUEST(G_VOLUMES + 12 * i);
+            uint16_t fl = *(const uint16_t *)(e + 6);
+            uint32_t own = *(const uint32_t *)(e + 8), rec = own & 0x7fffff;
+            if (e[7] & 6)
+                i++;   /* a pair: the partner is the same enemy */
+            if (!(((unsigned)side << (fl >> 13)) & 0x80) || (own >> 24) >= 0x80 || rec < 0x400000)
+                continue;
+            for (k = 0; k < g_hit_nseen && g_hit_seen[k].rec != rec; k++)
+                ;
+            if (k < g_hit_nseen)
+                continue;
+            g_hit_seen[k].rec = rec;
+            g_hit_seen[k].id = own >> 24;
+            g_hit_seen[k].val = 0;
+            for (k = 0; k < nold; k++)   /* (what was seen last time) */
+                if (old[k].rec == rec) {
+                    g_hit_seen[g_hit_nseen].val = old[k].val;
+                    break;
+                }
+            g_hit_nseen++;
+        }
+    }
+    hit_check("hook");
+}
+
+void lockon_hit_poll(void)
+{
+    if (hit_active())
+        hit_check("present");
+}
+
 static void on_target_store(regs_t *r)
 {
     int k = -1, sw;
+    if (hit_active())
+        hit_scan();
     homing_frame();   /* (the shots this frame were just spawned) */
     debug_buster();
     cheats_tick();   /* (before debug_damage: it sets which of its switches are on) */
