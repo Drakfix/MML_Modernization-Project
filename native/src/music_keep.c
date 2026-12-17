@@ -23,6 +23,9 @@
 #include "recomp.h"
 
 #define G_FN_PLAY_MUSIC     GA(0x4D89E4u)   /* EAX = ID (bit 31: music), EDX = flags */
+#define G_FN_PLAY_AT        GA(0x4D8BC3u)   /* EAX = sound ID, EDX = -> {x, z} of the source: a sound placed in the world */
+#define G_CHANNELS          0x55D440u       /* per channel (stride 16): the bank entry that holds it */
+#define G_PLAYER_POS        0x5F8364u       /* the player: +0x12 / +0x16 hold x / z in the high words */
 #define G_SITE_LOAD_FADE    GA(0x49FCA0u)   /* stage change: call FUN_004D9040, EAX = 0x10 */
 #define G_SITE_LOAD_STOP    GA(0x49FCCEu)   /* stage change: call FUN_004D8E21 (stop the music) */
 #define G_FN_SOUND_STOP     GA(0x4FA36Bu)   /* EAX = entry */
@@ -132,6 +135,37 @@ static void on_sound_stop(regs_t *r)
     r->eax = g_no_entry;
 }
 
+/* Issue #48: the elevator's sound dropped out. The game places a sound in the world (FUN_004D8BC3) by
+ * stopping whatever holds the sound's channel, taking the channel and, from 3000 units away, setting
+ * the volume to nothing. Three far-off sources do so every frame, so the one that shares the elevator's
+ * channel stopped the elevator the moment it started. A sound too far to hear no longer touches a
+ * channel held by another: the call is turned into one for a sound of no bank, which does nothing. */
+static void on_play_at(regs_t *r)
+{
+    uint32_t id = r->eax, src = r->edx, entry = 0, cur;
+    const uint8_t *info;
+    int b;
+    int32_t dx, dz;
+    if (id < 0x80u || id >= 0x280u || !src)
+        return;
+    info = (const uint8_t *)GUEST(G_SOUND_INFO + (id - 0x80u) * 4u);
+    for (b = 0; b < 5; b++)
+        if (GVAR(uint32_t, 0x562204u + 0x808u * (uint32_t)b) == info[0]) {
+            entry = 0x56220Cu + 0x10u * info[1] + 0x808u * (uint32_t)b;
+            break;
+        }
+    if (!entry)
+        return;
+    cur = GVAR(uint32_t, G_CHANNELS + 0x10u * info[3]);
+    if (!cur || cur == entry)
+        return;
+    dx = (GVAR(int32_t, G_PLAYER_POS + 0x12u) >> 16) - (int32_t)GVAR(int16_t, src);
+    dz = (GVAR(int32_t, G_PLAYER_POS + 0x16u) >> 16) - (GVAR(int32_t, src + 2u) >> 16);
+    if ((int64_t)dx * dx + (int64_t)dz * dz < 3000 * 3000)
+        return;
+    r->eax = g_no_sound;
+}
+
 static void on_play_music(regs_t *r)
 {
     uint32_t id = r->eax;
@@ -154,11 +188,10 @@ void music_keep_install(const char *ini)
     static const uint8_t fade[] = { 0xE8, 0x9B, 0x93, 0x03, 0x00 };
     static const uint8_t stop[] = { 0xE8, 0x4E, 0x91, 0x03, 0x00 };
     static const uint8_t entry_stop[] = { 0x53, 0x51, 0x52, 0x57, 0x89, 0xC3 };
+    static const uint8_t play_at[] = { 0x53, 0x51, 0x56, 0x57, 0x55, 0x89, 0xE5 };
     uint32_t dummy;
     g_log = (int)GetPrivateProfileIntA("debug", "bgm_log", 0, ini);
     g_keep = (int)GetPrivateProfileIntA("general", "music_continue", 1, ini);
-    if (!g_keep && !g_log)
-        return;
     dummy = guest_alloc(32);
     if (!dummy)
         return;
@@ -167,6 +200,10 @@ void music_keep_install(const char *ini)
     /* a "sound info" whose bank number (0xFE) no loaded bank has, and the ID that reads it */
     GVAR(uint32_t, dummy + 16) = 0xFEu;
     g_no_sound = ((dummy + 16 - G_SOUND_INFO) >> 2) + 0x80u;
+    if (!hook_mid(G_FN_PLAY_AT, sizeof play_at, play_at, on_play_at))
+        log_printf("sound: the function that places sounds isn't where expected");
+    if (!g_keep && !g_log)
+        return;
     if (!hook_mid(G_FN_PLAY_MUSIC, sizeof play, play, on_play_music)) {
         log_printf("bgm: the music function isn't where expected");
         g_keep = 0;
