@@ -44,6 +44,7 @@ typedef struct {
     float fog_color[4];
     float fog_start, fog_end, fog_on, fog_from_w;
     float alpha_test, alpha_func, alpha_ref, z_scale;
+    float specular, pad[3];
 } draw_cb;
 
 #define VB_BYTES (4 << 20)
@@ -677,6 +678,7 @@ static void apply_state(void)
         c->alpha_func = (float)g.st.alpha_func;
         c->alpha_ref = g.st.alpha_ref / 255.0f;
         c->z_scale = g.st.z_bias ? GFX_Z_BIAS_SCALE : 1.0f;
+        c->specular = g.st.specular ? 1.0f : 0.0f;
         if (SUCCEEDED(ID3D11DeviceContext_Map(g.ctx, (ID3D11Resource *)g.cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
             memcpy(m.pData, c, sizeof *c);
             ID3D11DeviceContext_Unmap(g.ctx, (ID3D11Resource *)g.cb, 0);

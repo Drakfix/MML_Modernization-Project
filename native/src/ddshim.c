@@ -1070,6 +1070,7 @@ static void device_state(device *d, gfx_state *s)
     s->dst_blend = (uint8_t)rs[D3DRENDERSTATE_DESTBLEND];
     s->z_enable = rs[D3DRENDERSTATE_ZENABLE] != 0;
     s->z_write = rs[D3DRENDERSTATE_ZWRITEENABLE] != 0;
+    s->specular = rs[D3DRENDERSTATE_SPECULARENABLE] != 0;
     s->z_func = (uint8_t)rs[D3DRENDERSTATE_ZFUNC];
     s->alpha_test = rs[D3DRENDERSTATE_ALPHATESTENABLE] != 0;
     s->alpha_func = (uint8_t)rs[D3DRENDERSTATE_ALPHAFUNC];
@@ -1607,6 +1608,16 @@ static int hide_van_pole(const device *d, const gfx_vertex *v, int n)
     return d->tex->sig == 0xD0D2F59Eu;
 }
 
+/* Additive glows that write no depth (a buster shot, its sparks) and are drawn while drop shadows are
+ * queued. The PlayStation drew a shadow at its place in the ordering table, and a shot nearer than it
+ * over it. The queued shadows are drawn after the whole walk here, so they darkened the shot's glow
+ * (issue #49: the nests' shadows over the shots). Such a glow waits for them, like the layers over
+ * the world do. */
+static int glow_after_shadows(const gfx_state *s)
+{
+    return s->blend && s->src_blend == D3DBLEND_ONE && s->dst_blend == D3DBLEND_ONE && s->z_enable && !s->z_write;
+}
+
 /* a finished draw to the recorder, with the packets the game queued for after its walk put back in
    their place (deferred.c). ground: is_ground of the game's own vertices */
 static void emit(const device *d, const gfx_state *s, int ground, int pt, const gfx_vertex *v, const rec_prev *prev,
@@ -1622,7 +1633,7 @@ static void emit(const device *d, const gfx_state *s, int ground, int pt, const 
             deferred_flush();   /* (a queued packet of the layers keeps the game's order) */
         rec_texture(tex);
         rec_state(s);
-    } else if (g_cur_bucket <= 3 && GVAR(uint32_t, G_DEFERRED_COUNT)) {
+    } else if (GVAR(uint32_t, G_DEFERRED_COUNT) && (g_cur_bucket <= 3 || glow_after_shadows(s))) {
         if (deferred_hold(s, tex, pt, v, prev, n))
             return;
     } else if (ground)

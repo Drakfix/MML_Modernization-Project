@@ -15,6 +15,8 @@ cbuffer Draw : register(b0)
     float alpha_func;     // D3DCMPFUNC
     float alpha_ref;      // 0..1
     float z_scale;        // depth tested at z * this (gfx.h GFX_Z_BIAS_SCALE; 0 = 1)
+    float specular;       // 1 = add the vertices' specular colour (the hit flash)
+    float3 pad;
 };
 
 Texture2D tex : register(t0);
@@ -36,6 +38,7 @@ struct PSIn
     float2 uv : TEXCOORD0;
     float fog : FOG;
     float lin_z : TEXCOORD1;  // the game's linear z, interpolated with perspective (exact)
+    float3 spec : TEXCOORD2;  // the specular colour
 };
 
 // The game's depth is linear: camera z / 16384. The rasterizer interpolates
@@ -69,6 +72,7 @@ PSIn vs_main(VSIn i)
     o.lin_z = i.pos.z;
     o.color = i.diffuse;
     o.flat_color = i.diffuse;
+    o.spec = i.specular.rgb;
     o.uv = i.uv;
     float depth = fog_from_w > 0.5 ? w : i.pos.z;
     o.fog = fog_on > 0.5 ? saturate((fog_end - depth) / max(fog_end - fog_start, 1e-6)) : 1.0;
@@ -101,6 +105,8 @@ PSOut ps_main(PSIn i)
     float4 c = flat > 0.5 ? i.flat_color : i.color;
     if (textured > 0.5)
         c *= tex.Sample(smp, i.uv);
+    if (specular > 0.5)
+        c.rgb += i.spec;   // fixed-function order: lit colour, then + specular, then fog
     if (alpha_test > 0.5 && !alpha_pass(c.a))
         discard;
     c.rgb = lerp(fog_color.rgb, c.rgb, i.fog);

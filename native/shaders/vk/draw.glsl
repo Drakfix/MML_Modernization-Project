@@ -13,4 +13,6 @@ layout(push_constant) uniform Draw
     float alpha_func;   // D3DCMPFUNC
     float alpha_ref;    // 0..1
     float z_scale;      // depth tested at z * this (gfx.h GFX_Z_BIAS_SCALE; 0 = 1)
+    float specular;     // 1 = add the vertices' specular colour (the hit flash)
+    float pad0, pad1, pad2;
 } pc;

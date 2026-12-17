@@ -43,6 +43,9 @@ typedef struct {
     uint8_t z_bias;               /* depth tested as if a little nearer (GFX_Z_BIAS_SCALE): the
                                      ground's depth test (ddshim.c) wins against the surfaces it
                                      lies on, as when it had none */
+    uint8_t specular;             /* add the vertices' specular colour to the lit colour (Direct3D's
+                                     SPECULARENABLE): the white flash of a hit enemy is a specular
+                                     colour on its polygons for one frame */
     uint32_t fog_color;           /* 0x00RRGGBB */
     float fog_start, fog_end;
 } gfx_state;

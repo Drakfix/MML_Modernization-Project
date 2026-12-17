@@ -9,6 +9,7 @@ layout(location = 0) in vec4 v_color;
 layout(location = 1) flat in vec4 v_flat;
 layout(location = 2) in vec2 v_uv;
 layout(location = 3) in float v_fog;
+layout(location = 4) in vec3 v_spec;
 
 layout(location = 0) out vec4 o_color;
 
@@ -30,6 +31,8 @@ void main()
     vec4 c = pc.flat_ > 0.5 ? v_flat : v_color;
     if (pc.textured > 0.5)
         c *= texture(sampler2D(tex, smp), v_uv);
+    if (pc.specular > 0.5)
+        c.rgb += v_spec;   // fixed-function order: lit colour, then + specular, then fog
     if (pc.alpha_test > 0.5 && !alpha_pass(c.a))
         discard;
     c.rgb = mix(pc.fog_color.rgb, c.rgb, v_fog);

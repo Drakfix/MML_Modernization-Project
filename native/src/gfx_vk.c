@@ -110,12 +110,13 @@ struct gfx_tex {
     int w, h;
 };
 
-typedef struct {   /* game.hlsl's cbuffer Draw / draw.glsl's push constants (64 bytes) */
+typedef struct {   /* game.hlsl's cbuffer Draw / draw.glsl's push constants (80 bytes) */
     float app_size[2];
     float textured, flat;
     float fog_color[4];
     float fog_start, fog_end, fog_on, fog_from_w;
     float alpha_test, alpha_func, alpha_ref, z_scale;
+    float specular, pad[3];
 } draw_pc;
 
 typedef struct {   /* a buffer mapped for the CPU */
@@ -926,10 +927,11 @@ static VkPipeline make_pipe(int kind, const gfx_state *s, VkBlendFactor src, VkB
         vb.stride = sizeof(gfx_vertex);
         va[0].location = 0, va[0].format = VK_FORMAT_R32G32B32A32_SFLOAT, va[0].offset = 0;
         va[1].location = 1, va[1].format = VK_FORMAT_R8G8B8A8_UNORM, va[1].offset = 16;
-        va[2].location = 3, va[2].format = VK_FORMAT_R32G32_SFLOAT, va[2].offset = 24;   /* (specular unused) */
+        va[2].location = 3, va[2].format = VK_FORMAT_R32G32_SFLOAT, va[2].offset = 24;
+        va[3].location = 2, va[3].format = VK_FORMAT_R8G8B8A8_UNORM, va[3].offset = 20;   /* specular */
         vin.vertexBindingDescriptionCount = 1;
         vin.pVertexBindingDescriptions = &vb;
-        vin.vertexAttributeDescriptionCount = 3;
+        vin.vertexAttributeDescriptionCount = 4;
         vin.pVertexAttributeDescriptions = va;
     } else if (kind == P_UI) {
         vb.stride = sizeof(gfx_ui_vert);
@@ -1772,6 +1774,7 @@ static void apply_state(void)
         d->alpha_func = (float)v.st.alpha_func;
         d->alpha_ref = v.st.alpha_ref / 255.0f;
         d->z_scale = v.st.z_bias ? GFX_Z_BIAS_SCALE : 1.0f;
+        d->specular = v.st.specular ? 1.0f : 0.0f;
         vkCmdPushConstants(c, v.layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof *d, d);
         vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, v.layout, 1, 1, &t->set, 0, NULL);
         v.cb_dirty = 0;
