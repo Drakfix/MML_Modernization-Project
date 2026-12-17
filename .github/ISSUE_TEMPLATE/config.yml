@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Setup help and known issues
+    url: https://github.com/Drakfix/MML_Modernization-Project#readme
+    about: Check the README (settings, known issues, Smart App Control) before opening an issue.

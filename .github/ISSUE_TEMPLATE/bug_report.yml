@@ -1,0 +1,111 @@
+name: Bug report
+description: Something does not work or looks wrong
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report! The version, game edition, GPU, renderer, controller and settings are all in `mml.log`, so there is no need to type them. Reports without the log are much harder to act on.
+
+        **Please update first.** Many problems are already fixed in the latest release. On Windows and Android the start menu shows when an update is available.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I updated to the [latest release](https://github.com/Drakfix/MML_Modernization-Project/releases/latest) and the problem still happens
+          required: true
+        - label: I searched the existing issues
+          required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows 11
+        - Windows 10
+        - Android
+        - Linux
+        - Steam Deck
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and OS version
+      description: The log does not record this. For example "Retroid Pocket 5, Android 13" or "Windows 11 23H2" or "Ubuntu 24.04".
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How it was installed
+      options:
+        - MML-Setup.exe
+        - Windows zip (portable)
+        - RecompLauncher
+        - Android APK
+        - Linux tar.gz
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Crash or does not start
+        - Graphics or visuals
+        - Controls or camera
+        - Audio, voices or subtitles
+        - Start menu, installer or updater
+        - Save or quick save
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you expected and what you got. A screenshot or video helps for visual problems.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Where in the game (area, mission), what you did, and whether it happens every time.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: vanilla
+    attributes:
+      label: Does it also happen in the unmodified game?
+      options:
+        - Not tested
+        - No
+        - Yes
+        - Not applicable
+    validations:
+      required: true
+  - type: textarea
+    id: mods
+    attributes:
+      label: Other mods or tools
+      description: ReShade, DDrawCompat, texture packs, overlays or anything else running alongside. Leave empty if none.
+  - type: textarea
+    id: log
+    attributes:
+      label: mml.log
+      description: |
+        **Drag the file into this box**, copied right after the problem (it is rewritten on every start). It has your version, GPU, controller and settings, and it is the first thing needed to find the cause.
+        Windows: the app's folder. Android: `Android/data/org.mml.legends/files`. Linux: `~/.local/share/mml-modernization`.
+        On Windows also attach `Modernization\menu.log` for start menu or installer problems.
+        If you really cannot share it, write the reason here instead (for example the game never starts far enough to write it).
+      placeholder: Drag mml.log here, or explain why you cannot.
+    validations:
+      required: true

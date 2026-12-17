@@ -1,0 +1,43 @@
+name: Needs log
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  issues: write
+
+jobs:
+  check-log:
+    if: contains(github.event.issue.labels.*.name, 'bug')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const body = issue.body || '';
+            const m = body.match(/### mml\.log\s*\n+([\s\S]*?)(?=\n### |$)/);
+            const section = (m ? m[1] : '').trim();
+            const attached = /user-attachments|githubusercontent|\.log\b|\.txt\b|\.zip\b/i.test(section);
+            const words = section.replace(/[^A-Za-z]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+            const hasReason = words.length >= 5;
+            const ok = attached || hasReason;
+            const label = 'needs log';
+            const has = issue.labels.some(l => l.name === label);
+            const p = { owner: context.repo.owner, repo: context.repo.repo, issue_number: issue.number };
+            if (!ok && !has) {
+              await github.rest.issues.addLabels({ ...p, labels: [label] });
+              if (context.payload.action === 'opened') {
+                await github.rest.issues.createComment({ ...p, body:
+                  'Thanks for the report!\n\n' +
+                  'There is no `mml.log` attached. It has your version, GPU, controller and settings, and it is the first thing needed to find the cause.\n\n' +
+                  '| Platform | Location |\n|---|---|\n' +
+                  '| Windows | The app\'s folder (the game folder, if installed there) |\n' +
+                  '| Android | `Android/data/org.mml.legends/files` |\n' +
+                  '| Linux | `~/.local/share/mml-modernization` |\n\n' +
+                  'Please copy it right after the problem happens (it is rewritten on every start) and drag it into a comment here. If you cannot share it, tell us why and we will see what else we can do.' });
+              }
+            } else if (ok && has) {
+              await github.rest.issues.removeLabel({ ...p, name: label });
+            }
