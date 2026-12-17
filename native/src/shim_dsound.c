@@ -549,6 +549,19 @@ static uint32_t b_play(const uint32_t *a)
     if (cat == VOL_MUSIC && !b->stream)
         music_peak(b);
     lock();
+    if (cat == VOL_VOICE) {
+        /* One voice at a time (issue #54). The game starts a line by detaching the playing one (it
+           only releases a buffer that has stopped, so the old one plays on): skipping through a
+           conversation piled the lines up. The new line cuts the old ones. */
+        int k;
+        for (k = 0; k < MAX_BUFFERS; k++)
+            if (&g_buf[k] != b && g_buf[k].used && !g_buf[k].primary && g_buf[k].playing && g_buf[k].cat == VOL_VOICE) {
+                g_buf[k].tail = 0;
+                g_buf[k].playing = 0;
+                notify_stop(&g_buf[k]);
+                DLOG("dsound: voice %d cut by %d", k, (int)(b - g_buf));
+            }
+    }
     b->cat = cat;
     b->cat_gain = volume_gain(cat, b->stream, b->peak);
     set_gains(b);
