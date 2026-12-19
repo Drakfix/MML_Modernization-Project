@@ -1328,9 +1328,17 @@ static const rec_prev *world_prevs(const gfx_vertex *raw, DWORD n)
     float hx = mml_h_x(), hy = GVAR(float, G_GTE_H_ADDR), near_z = GVAR(float, G_GTE_NEAR_ADDR);
     float ofx = (float)GVAR(int32_t, G_GTE_OFX_ADDR), ofy = (float)GVAR(int32_t, G_GTE_OFY_ADDR);
     DWORD k, j;
-    int exact = 0, little = 0, moves, rematched = 0, borrowed = 0, rebuilt = 0;
+    interp_vec3 shared = { 0, 0, 0 };
+    int have_shared = 0;
+    int exact = 0, little = 0, moves, rematched = 0, borrowed = 0, rebuilt = 0, shadow;
     if (n > sizeof out / sizeof out[0])
         return NULL;
+    /* A queued semi-transparent packet (a drop shadow) is not looked up: the game projects its
+     * corners in world space like the ground, and their own previous positions (matched like a
+     * model's) came out wrong at jet-skate speed, a step off Mega Man, so the in-between frames
+     * drew the shadow away from him and, with the game's own, a second one. It takes the motion of
+     * the nearest model instead (borrowed below), and none from scenery. */
+    shadow = g_cur_deferred && g_cur_pkt && (g_cur_pkt[7] & 2);
     for (k = 0; k < n; k++)
         interp_prefetch(raw[k].x * 0.5f, raw[k].y * 0.5f);
     for (k = 0; k < n; k++) {
@@ -1338,7 +1346,7 @@ static const rec_prev *world_prevs(const gfx_vertex *raw, DWORD n)
         interp_vec3 *c = &cur[k];
         how[k] = NONE;
         has_res[k] = 0;
-        int found = interp_lookup(sx, sy, c, &prev[k]);
+        int found = shadow ? 0 : interp_lookup(sx, sy, c, &prev[k]);
         if (found == 3) {
             /* the ground: exact position, moved with the camera only */
             if (interp_static_prev(c, &prev[k])) {
@@ -1380,6 +1388,27 @@ static const rec_prev *world_prevs(const gfx_vertex *raw, DWORD n)
         }
         little = hi[0] - lo[0] < 150.0f && hi[1] - lo[1] < 150.0f && hi[2] - lo[2] < 150.0f;
     }
+    /* A shadow moves as one piece: each corner borrowing from whichever model vertex is nearest
+     * (a foot, a hand) bent the quad with the animation from one in-between frame to the next. */
+    if (shadow && !exact && little) {
+        int cnt = 0;
+        for (k = 0; k < n; k++) {
+            interp_vec3 t;
+            if (how[k] == REBUILT && interp_borrow_residual(raw[k].x * 0.5f, raw[k].y * 0.5f, cur[k].z, &t)) {
+                shared.x += t.x;
+                shared.y += t.y;
+                shared.z += t.z;
+                cnt++;
+            }
+        }
+        if (cnt) {
+            shared.x /= cnt;
+            shared.y /= cnt;
+            shared.z /= cnt;
+            have_shared = 1;
+            borrowed = 1;
+        }
+    }
     for (k = 0; k < n; k++) {
         interp_vec3 r = { 0, 0, 0 };
         if (how[k] != REBUILT)
@@ -1406,6 +1435,8 @@ static const rec_prev *world_prevs(const gfx_vertex *raw, DWORD n)
                 r.y /= wsum;
                 r.z /= wsum;
             }
+        } else if (have_shared) {
+            r = shared;
         } else if (little) {
             borrowed |= interp_borrow_residual(raw[k].x * 0.5f, raw[k].y * 0.5f, cur[k].z, &r);   /* else camera motion only */
         }

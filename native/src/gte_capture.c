@@ -35,6 +35,13 @@
 #define TERRAIN_CODE_LO GA(0x433000u)
 #define TERRAIN_CODE_HI GA(0x436000u)
 
+/* The drop shadow quads (FUN_004F2F35's packets) are projected from these two places. They are
+ * not model vertices, and the in-between frames must not pair them as such (at jet-skate speed the
+ * quad's corners were matched a step off, drawing the shadow away from Mega Man and doubled): they
+ * are left out, and world_prevs (ddshim.c) gives a shadow the motion of the model beside it. */
+#define SITE_SHADOW_A GA(0x4EDC91u)
+#define SITE_SHADOW_B GA(0x4EDCF7u)
+
 #define SITE_RTPS     GA(0x4EFE61u)   /* after RTPS's divide; 4 pushes before it */
 #define SITE_RTPT_V0  GA(0x4EFEDFu)   /* after each of RTPT's divides; 2 pushes */
 #define SITE_RTPT_V1  GA(0x4EFF3Du)
@@ -61,6 +68,8 @@ static void report(uint32_t ret, uint32_t v, uint32_t sxy)
     }
     if (!g_build_start.QuadPart)
         QueryPerformanceCounter(&g_build_start);
+    if (ret == SITE_SHADOW_A || ret == SITE_SHADOW_B)
+        return;
     if (ret >= TERRAIN_CODE_LO && ret < TERRAIN_CODE_HI) {
         const int32_t *t = (const int32_t *)GUEST(G_GTE_TRANS);
         float tf[3];
