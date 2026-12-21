@@ -96,7 +96,7 @@ enum {
 enum { TEXF_NEAREST, TEXF_BILINEAR, TEXF_ANISO };   /* M.texf (texture filtering), in the order it cycles */
 
 /* an IT_CHOICE's choice: "section.key=value;section.key=value" written when chosen (a choice
-   that starts with "=" is the value of the item's own key); the first pair tells which choice
+   that starts with "=" is the value of the item's own key); choice_read tells which choice
    mml.ini holds */
 typedef struct {
     const char *label, *set;
@@ -369,7 +369,8 @@ static const item g_start_items[] = {
       CH_RENDERER, NCH(CH_RENDERER), PL_WIN },
     { PG_DISPLAY, IT_CHOICE, "Display mode", "Borderless window covers the screen as a normal window: instant "
       "Alt+Tab, overlays and screen capture work. Exclusive fullscreen hands the display to the game: slightly "
-      "lower latency and GPU use, slower Alt+Tab, limited capture. Windowed: a movable window, three quarters of "
+      "lower latency and GPU use, slower Alt+Tab, limited capture (Direct3D 11 only: Vulkan has no exclusive "
+      "mode yet and runs as a borderless window). Windowed: a movable window, three quarters of "
       "the screen.", CH_WINDOW, NCH(CH_WINDOW), PL_WIN },
     { PG_DISPLAY, IT_RES, "Render resolution", "The resolution the 3D scene is rendered at before it's scaled to "
       "the screen. Native renders at your display's resolution. 1x to 4x are multiples of the game's original 480 "
@@ -820,16 +821,34 @@ static void key_capture(WORD buttons)
         M.cap_armed = 1;
 }
 
+/* Which choice mml.ini holds. A choice sets several keys and its first one can be shared (Direct3D 11 and
+   Vulkan both set renderer=mml, Borderless and Exclusive both set windowed=0), so the choice whose every
+   key matches wins. Only when none does (a key the file lacks, a value from an older version) the first
+   key decides, as before. */
 static int choice_read(const item *it)
 {
-    int c;
-    for (c = 0; c < it->nch; c++) {
-        char sec[48], key[48], val[48], cur[64];
-        if (!choice_pair(it, it->ch[c].set, sec, key, val, sizeof sec))
-            continue;
-        GetPrivateProfileStringA(sec, key, "\x01", cur, sizeof cur, M.ini);
-        if (_stricmp(cur, val) == 0)
-            return c;
+    int c, pass;
+    for (pass = 0; pass < 2; pass++) {
+        for (c = 0; c < it->nch; c++) {
+            const char *p = it->ch[c].set;
+            int ok = 0;
+            while (p && *p) {
+                char sec[48], key[48], val[48], cur[64];
+                p = choice_pair(it, p, sec, key, val, sizeof sec);
+                if (!p)
+                    break;
+                GetPrivateProfileStringA(sec, key, "\x01", cur, sizeof cur, M.ini);
+                if (_stricmp(cur, val) != 0) {
+                    ok = 0;
+                    break;
+                }
+                ok = 1;
+                if (pass)
+                    break;   /* (second pass: the first key alone) */
+            }
+            if (ok)
+                return c;
+        }
     }
     return it->def;
 }
