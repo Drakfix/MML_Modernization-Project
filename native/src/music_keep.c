@@ -15,6 +15,7 @@
  * "bgm: id 8000003D BGM\MUSIC3D.WAV" (GitHub issue #40: the Game Over music). */
 #include <windows.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "guest.h"
 #include "hook.h"
@@ -41,7 +42,7 @@
 #define G_NEXT_STAGE        0x77EA5Eu
 #define G_NEXT_ROOM         0x77EA5Fu
 
-static int g_log, g_keep;
+static int g_log, g_keep, g_fix_text_music;
 static uint32_t g_no_entry;   /* a sound entry with nothing in it: stopping it does nothing */
 static uint32_t g_no_sound;   /* a sound-bank ID of no bank: FUN_004D89E4 then does nothing */
 static int g_crossing;        /* the stage being loaded has the music that is playing */
@@ -169,6 +170,20 @@ static void on_play_at(regs_t *r)
 static void on_play_music(regs_t *r)
 {
     uint32_t id = r->eax;
+    if (g_log > 1)
+        log_printf("bgm: call id %08X edx %08X (stage %02X room %u, music playing %08X)", id, r->edx,
+                   GVAR(uint8_t, G_STAGE), GVAR(uint8_t, G_ROOM), GVAR(uint32_t, G_MUSIC_ID));
+    /* Issues #58 and #28: the "play music" command of the game's message scripts (FUN_004A1552) calls
+     * FUN_004D89E4 with the bare track number, and the music bit (31) never gets set, so the call is
+     * taken for the sound bank entry (id - 0x80, below the table) and plays nothing: the boss theme
+     * of the three Blumebears (MUSIC04) never started, the cutscene's carried on through the fight.
+     * No sound has an ID below 0x80, so such a call is a track number. */
+    if (id < 0x80u && g_fix_text_music && strncmp(track_name(id), "BGM", 3) == 0) {
+        id |= 0x80000000u;
+        r->eax = id;
+        if (g_log)
+            log_printf("bgm: message script asks for track %u, %s", id & 0xFFFFu, track_name(id));
+    }
     if (!(id & 0x80000000u))
         return;
     if (g_keep && playing(id)) {
@@ -192,6 +207,7 @@ void music_keep_install(const char *ini)
     uint32_t dummy;
     g_log = (int)GetPrivateProfileIntA("debug", "bgm_log", 0, ini);
     g_keep = (int)GetPrivateProfileIntA("general", "music_continue", 1, ini);
+    g_fix_text_music = (int)GetPrivateProfileIntA("general", "script_music", 1, ini);
     dummy = guest_alloc(32);
     if (!dummy)
         return;
@@ -202,15 +218,15 @@ void music_keep_install(const char *ini)
     g_no_sound = ((dummy + 16 - G_SOUND_INFO) >> 2) + 0x80u;
     if (!hook_mid(G_FN_PLAY_AT, sizeof play_at, play_at, on_play_at))
         log_printf("sound: the function that places sounds isn't where expected");
-    if (!g_keep && !g_log)
-        return;
     if (!hook_mid(G_FN_PLAY_MUSIC, sizeof play, play, on_play_music)) {
         log_printf("bgm: the music function isn't where expected");
         g_keep = 0;
         return;
     }
-    if (g_keep && (!hook_mid(G_SITE_LOAD_FADE, sizeof fade, fade, on_load_fade) ||
-                   !hook_mid(G_SITE_LOAD_STOP, sizeof stop, stop, on_load_stop) ||
-                   !hook_mid(G_FN_SOUND_STOP, sizeof entry_stop, entry_stop, on_sound_stop)))
+    if (!g_keep)
+        return;
+    if (!hook_mid(G_SITE_LOAD_FADE, sizeof fade, fade, on_load_fade) ||
+        !hook_mid(G_SITE_LOAD_STOP, sizeof stop, stop, on_load_stop) ||
+        !hook_mid(G_FN_SOUND_STOP, sizeof entry_stop, entry_stop, on_sound_stop))
         log_printf("bgm: stage change hooks failed, the music starts over between stages");
 }
