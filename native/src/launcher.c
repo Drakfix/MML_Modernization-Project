@@ -135,6 +135,32 @@ void launcher_merge_ini(const char *root)
 }
 #endif
 
+#if defined(MML_RUNNER) && defined(_WIN32)
+/* RecompLauncher's desktop shortcut starts the program itself, "straight to the game", without the
+   variables it sets when it plays the game. This app's folder then holds a recompdata folder the
+   setup step made: that is the launcher's data (settings, the patched game, saves), so the variables
+   are set here as the launcher would. Without this the shortcut found no game and an mml.ini of its
+   own, and started the whole setup again. */
+void launcher_adopt_shortcut(void)
+{
+    char exe[MAX_PATH], data[MAX_PATH], marker[MAX_PATH], v[8], *slash;
+    if (GetEnvironmentVariableA("RECOMPLAUNCHER", v, sizeof v))
+        return;   /* (the launcher itself started this) */
+    if (!GetModuleFileNameA(NULL, exe, sizeof exe))
+        return;
+    slash = strrchr(exe, '\\');
+    if (!slash)
+        return;
+    *slash = 0;
+    _snprintf_s(data, sizeof data, _TRUNCATE, "%s\\recompdata", exe);
+    _snprintf_s(marker, sizeof marker, _TRUNCATE, "%s\\Modernization\\recomplauncher-prepared.txt", data);
+    if (GetFileAttributesA(marker) == INVALID_FILE_ATTRIBUTES)
+        return;   /* (not set up by the launcher: Setup's install, or an unzipped release) */
+    SetEnvironmentVariableA("RECOMPLAUNCHER", "1");
+    SetEnvironmentVariableA("RECOMPLAUNCHER_DATA", data);   /* (the logs below then name the data folder) */
+}
+#endif
+
 #if defined(MML_RUNNER) && !defined(__ANDROID__)
 #define MARKER "Modernization\\recomplauncher-prepared.txt"
 

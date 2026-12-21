@@ -497,6 +497,8 @@ static int nothing_to_run(void)
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
     (void)inst; (void)prev; (void)show;
+    if (!(cmd && strstr(cmd, "--prepare")))
+        launcher_adopt_shortcut();   /* (RecompLauncher's desktop shortcut: its data folder) */
     if (cmd && strstr(cmd, "--prepare"))
         return prepare_main();
     if (cmd && strstr(cmd, "--menu"))

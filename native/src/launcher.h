@@ -15,6 +15,12 @@ const char *launcher_data(void);
 void launcher_merge_ini(const char *root);
 #endif
 
+#if defined(MML_RUNNER) && defined(_WIN32)
+/* a shortcut that started the program without the launcher: if a recompdata folder the launcher's setup
+   step made is beside the program, the launcher's variables are set (call before anything asks) */
+void launcher_adopt_shortcut(void);
+#endif
+
 #if defined(MML_RUNNER) && !defined(__ANDROID__)
 /* --prepare, the launcher's windowless setup step ("progress 0.4 Text" lines on stdout, 0 when it
    worked): the player's game folder (game, NULL: none given, use what an earlier run kept) imported
