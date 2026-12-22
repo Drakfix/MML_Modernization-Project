@@ -185,6 +185,7 @@ https://github.com/user-attachments/assets/fb09b2bd-8df2-4b71-be05-b0ba29e5be6a
   target, which the original does not allow.
 - **Camera framing.** The camera keeps Mega Man in view when looking up or standing against a
   wall, and he turns see-through when it comes close.
+- **Camera reset on LB.** Swings the camera back behind Mega Man.
 - **Jet Skates on RB.** Skate at once with no start-up pause, with analog speed and jumps.
 - **Boat shooting sections** use the modern layout, with lock-on, zoom and a crosshair.
 - **Any controller.** Xbox, PlayStation, Switch and most other pads through SDL3, and the
@@ -439,7 +440,8 @@ shared with the PC saves.
 | B | Special weapon |
 | X | Dodge roll |
 | Y | Talk / check |
-| LT or LB | Aim / lock-on |
+| LT | Aim / lock-on |
+| LB | Camera reset: back behind Mega Man (not while aiming or locked on) |
 | RT | Shoot |
 | RB (hold) | Jet Skates |
 | L3 | Modern controls on/off |
@@ -451,7 +453,11 @@ shared with the PC saves.
 | Back + LB | Cheat menu (when turned on) |
 | Back (hold, title screen) | Back to the start menu |
 
-In the start menu, **Start** plays and **B** quits. On Android, the system's **Back** button
+LB was a second aim button up to version 0.9.16. Settings that still have that default change to
+the camera reset once. The **Buttons** page of the start menu changes it back.
+
+In the start menu, **Start** plays, **B** quits, and holding **Y** opens the Developer page (options
+for modders and testing). On Android, the system's **Back** button
 closes the settings menu, or closes the game when pressed twice.
 
 ### Mouse and keyboard (Windows and Linux, modern controls)
@@ -551,7 +557,7 @@ On the boat rides Roll steers, and Mega Man only turns, aims and shoots. With mo
 | Either stick, D-pad, mouse or W A S D | Turn and aim (analog) |
 | RT / left click | Shoot |
 | B / Q | Special weapon |
-| LT, LB / right click (hold) | Lock on to an enemy or missile in range; with none, zoom in |
+| LT / right click (hold) | Lock on to an enemy or missile in range; with none, zoom in |
 | Right stick flick / mouse wheel (locked on) | Switch targets |
 
 With **Aim button** set to free aim (as in the Shooter style), the button always zooms and never

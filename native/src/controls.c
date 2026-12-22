@@ -102,6 +102,8 @@ typedef DWORD(WINAPI *xgs_t)(DWORD, xstate_t *);
 #define SH_SWAP_EASE     0.16    /* per 1/60 s: sliding across on a shoulder swap */
 #define SH_PITCH_EASE    0.08    /* per 1/60 s: tilting toward the enemy's height */
 #define SH_CHEST         100     /* the view point's height above Mega Man's position */
+#define RECENTER_TICKS   24      /* 1/60 s: the camera reset swings the view back behind him this long... */
+#define RECENTER_EASE    0.2     /* ...easing in this share per 1/60 s */
 #define SH_LEVEL_TIME    24      /* 1/60 s: shoulder aim levels the view toward the horizon at first */
 #define LOCK_STEP_PCT    200     /* walk / backstep speed while locked on, % of stock */
 #define LOCK_SIDESTEP_PCT 500    /* sidestep while locked on (stock 0x20 is 1/16 of a run) */
@@ -163,15 +165,15 @@ static int g_modern;
  * Y Circle, LB R2, Start, Back Select); roll, aim/lock-on and the orbit toggle
  * are ours. Menus and orbit-off tank controls keep the stock layout. */
 enum { ACT_NONE, ACT_JUMP, ACT_SHOOT, ACT_SPECIAL, ACT_TALK, ACT_ROLL, ACT_AIM, ACT_ORBIT, ACT_MENU, ACT_SELECT,
-       ACT_SKATES, ACT_SHOULDER, ACT_COUNT };
+       ACT_SKATES, ACT_SHOULDER, ACT_RECENTER, ACT_COUNT };
 enum { PH_A, PH_B, PH_X, PH_Y, PH_LB, PH_RB, PH_LT, PH_RT, PH_L3, PH_R3, PH_BACK, PH_START, PH_COUNT };
 static const char *const g_act_names[ACT_COUNT] = { "none", "jump", "shoot", "special", "talk", "roll", "aim",
-                                                    "orbit", "menu", "select", "skates", "shoulder" };
+                                                    "orbit", "menu", "select", "skates", "shoulder", "recenter" };
 static const char *const g_ph_keys[PH_COUNT] = { "btn_a", "btn_b", "btn_x", "btn_y", "btn_lb", "btn_rb", "btn_lt",
                                                  "btn_rt", "btn_l3", "btn_r3", "btn_back", "btn_start" };
 static const WORD g_ph_btn[PH_COUNT] = { BTN_A, BTN_B, BTN_X, BTN_Y, BTN_LB, BTN_RB, 0, 0, BTN_L3, BTN_R3,
                                          BTN_BACK, BTN_START };
-static uint8_t g_map[PH_COUNT] = { ACT_JUMP, ACT_SPECIAL, ACT_ROLL, ACT_TALK, ACT_AIM, ACT_SKATES, ACT_AIM, ACT_SHOOT,
+static uint8_t g_map[PH_COUNT] = { ACT_JUMP, ACT_SPECIAL, ACT_ROLL, ACT_TALK, ACT_RECENTER, ACT_SKATES, ACT_AIM, ACT_SHOOT,
                                    ACT_ORBIT, ACT_SHOULDER, ACT_SELECT, ACT_MENU };
 #define ACT(set, a) (((set) >> (a)) & 1u)
 
@@ -1066,6 +1068,30 @@ static void input_update(void)
         if (cam_aim && !was)
             aim_since = frame_tick;
         face_dir = lock_active ? lock_face : aim_face;   /* (toward the aim point, aim_point_update) */
+    }
+    /* camera reset (LB by default): swing the view back behind Mega Man, eased (issue #44); the right
+       stick or the mouse takes the camera back at once; locked on or aiming, the camera has its own aim */
+    {
+        static int prev_rc;
+        static double rc_left;
+        int rc = ACT(actions_of(&p) | (unsigned)g_kbm_acts, ACT_RECENTER) != 0;
+        int live = g_modern && st_active && st_allowed && !cam_follow && !lock_active && !aiming;
+        if (live && rc && !prev_rc) {
+            rc_left = RECENTER_TICKS;
+            log_printf("camera reset (yaw %d pitch %d, he faces %d)", (int)st_yaw, (int)st_pitch,
+                       (int)((RD32(G_PLAYER_FACING) >> 16) & 0xfff));
+        }
+        if (!live || stick_norm(p.sThumbRX) != 0 || stick_norm(p.sThumbRY) != 0 || mdx || mdy)
+            rc_left = 0;
+        if (rc_left > 0) {
+            double k = 1.0 - pow(1.0 - RECENTER_EASE, ticks);
+            double want = (double)((((RD32(G_PLAYER_FACING) >> 16) & 0xfff) + 0x800) & 0xfff);
+            double d = fmod(want - fmod(st_yaw, 4096.0) + 6144.0, 4096.0) - 2048.0;
+            st_yaw = fmod(st_yaw + d * k + 65536.0, 65536.0);
+            st_pitch += (clampd(game_pitch(), PITCH_LIMIT_DOWN, PITCH_LIMIT_UP) - st_pitch) * k;
+            rc_left -= ticks;
+        }
+        prev_rc = rc;
     }
     /* mouse look (raw counts), wheel = next lock-on target */
     /* shoulder aim: a slower camera for fine aiming ([controls] aim_sensitivity) */
@@ -3219,6 +3245,21 @@ void controls_load_buttons(const char *ini)
             log_printf("controls: R3 is now the shoulder swap (L3 toggles modern controls)");
         }
         WritePrivateProfileStringA("controls", "shoulder_r3", "1", ini);
+    }
+    /* LB repeated the aim of LT: it is the camera reset now (once, only where LB still had that default
+       and no button resets the camera yet) */
+    if (!GetPrivateProfileIntA("controls", "recenter_lb", 0, ini)) {
+        int taken = 0;
+        for (i = 0; i < PH_COUNT; i++) {
+            GetPrivateProfileStringA("controls", g_ph_keys[i], "", v, sizeof v, ini);
+            taken |= _stricmp(v, "recenter") == 0;
+        }
+        GetPrivateProfileStringA("controls", "btn_lb", "aim", v, sizeof v, ini);
+        if (!taken && _stricmp(v, "aim") == 0) {
+            WritePrivateProfileStringA("controls", "btn_lb", "recenter", ini);
+            log_printf("controls: LB is now the camera reset (LT still aims)");
+        }
+        WritePrivateProfileStringA("controls", "recenter_lb", "1", ini);
     }
     for (i = 0; i < PH_COUNT; i++) {
         GetPrivateProfileStringA("controls", g_ph_keys[i], "", v, sizeof v, ini);

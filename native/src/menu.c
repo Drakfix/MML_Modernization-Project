@@ -281,7 +281,8 @@ static const choice CH_TEXDUMP[] = { { "Off", "textures.dump=0" }, { "On", "text
 static const choice CH_ACTION[] = { { "Jump", "=jump" }, { "Shoot", "=shoot" }, { "Special", "=special" },
                                     { "Talk / check", "=talk" }, { "Roll", "=roll" }, { "Aim / lock-on", "=aim" },
                                     { "Modern on/off", "=orbit" }, { "Menu", "=menu" }, { "Select", "=select" },
-                                    { "Jet Skates", "=skates" }, { "Nothing", "=none" }, { "Shoulder swap", "=shoulder" } };
+                                    { "Jet Skates", "=skates" }, { "Nothing", "=none" }, { "Shoulder swap", "=shoulder" },
+                                    { "Camera reset", "=recenter" } };
 #define NCH(a) ((int)(sizeof a / sizeof a[0]))
 /* the confirm button in a help text: A with a controller, Space with the keyboard (button_words) */
 #define OK_KEY "\x01"
@@ -584,7 +585,7 @@ static const item g_start_items[] = {
     { PG_BUTTONS, IT_CHOICE, PT_B, BTN_HELP, CH_ACTION, NCH(CH_ACTION), 0, "controls.btn_b", 2 },
     { PG_BUTTONS, IT_CHOICE, PT_X, BTN_HELP, CH_ACTION, NCH(CH_ACTION), 0, "controls.btn_x", 4 },
     { PG_BUTTONS, IT_CHOICE, PT_Y, BTN_HELP, CH_ACTION, NCH(CH_ACTION), 0, "controls.btn_y", 3 },
-    { PG_BUTTONS, IT_CHOICE, PT_LB, BTN_HELP, CH_ACTION, NCH(CH_ACTION), 0, "controls.btn_lb", 5 },
+    { PG_BUTTONS, IT_CHOICE, PT_LB, BTN_HELP, CH_ACTION, NCH(CH_ACTION), 0, "controls.btn_lb", 12 },
     { PG_BUTTONS, IT_CHOICE, PT_RB, BTN_HELP, CH_ACTION, NCH(CH_ACTION), 0, "controls.btn_rb", 9 },
     { PG_BUTTONS, IT_CHOICE, PT_LT, BTN_HELP, CH_ACTION, NCH(CH_ACTION), 0, "controls.btn_lt", 5 },
     { PG_BUTTONS, IT_CHOICE, PT_RT, BTN_HELP, CH_ACTION, NCH(CH_ACTION), 0, "controls.btn_rt", 1 },
@@ -3969,6 +3970,7 @@ static void draw_start_backdrop(float w, float h, float u, double t, int with_ti
 int menu_start(const char *ini, const char *game_dir)
 {
     mml_ini_migrate(ini);
+    controls_load_buttons(ini);   /* (older button settings are updated here: the BUTTONS page shows the new ones) */
     g_items = g_start_items;
     NITEMS = (int)(sizeof g_start_items / sizeof g_start_items[0]);
     PAGES = START_PAGES;
