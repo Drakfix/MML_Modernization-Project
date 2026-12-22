@@ -41,6 +41,7 @@
 #include "lockon.h"
 #include "log.h"
 #include "packets.h"
+#include "shotfx.h"
 #include "controls.h"
 #include "recomp.h"
 #include "shim.h"
@@ -1607,6 +1608,72 @@ static const rec_prev *background_prevs(const gfx_vertex *v, DWORD n, gfx_tex *t
     return out;
 }
 
+/* In-between frames for a buster shot and the puff it leaves (shotfx.c's quads: built in screen
+ * space, nothing captured to match them). A shot moves from where it was drawn a tick ago. One just
+ * fired had no place then, and moves with the cannon's tip under it. A puff stays where the shot
+ * struck and moves with the camera. raw: the game's vertices, v: the ones drawn. */
+static const rec_prev *shot_prevs(const gfx_vertex *raw, const gfx_vertex *v, DWORD n, const shotfx_quad *q)
+{
+    static struct {
+        unsigned frame;
+        int timer;
+        float x[4], y[4], z[4];
+    } last[SHOTFX_SLOTS];
+    static rec_prev out[4];
+    float hx = mml_h_x(), hy = GVAR(float, G_GTE_H_ADDR), near_z = GVAR(float, G_GTE_NEAR_ADDR);
+    float sx = 0.0f, sy = 0.0f;
+    interp_vec3 c = { 0, 0, 0 }, p = { 0, 0, 0 };
+    int drawn, moves = 0;
+    DWORD k;
+    if (n != 4)
+        return NULL;
+    for (k = 0; k < 4; k++) {   /* the centre, in the projector's units */
+        sx += raw[k].x * 0.125f;
+        sy += raw[k].y * 0.125f;
+        out[k].valid = REC_STILL;
+    }
+    drawn = q->shot >= 0 && q->timer > 0 && last[q->shot].frame + 1 == g_frame_no && last[q->shot].timer < q->timer;
+    if (drawn) {
+        for (k = 0; k < 4; k++) {
+            out[k].valid = REC_SCREEN;
+            out[k].x = last[q->shot].x[k];
+            out[k].y = last[q->shot].y[k];
+            out[k].z = last[q->shot].z[k];
+        }
+    } else if (q->shot >= 0 && q->timer == 0) {
+        float nsx, nsy;
+        moves = interp_nearest(sx, sy, 16.0f, &nsx, &nsy, &c, &p) && c.z - q->z < 100.0f && q->z - c.z < 100.0f;
+    } else {
+        c.z = q->z;
+        c.x = (sx - (float)GVAR(int32_t, G_GTE_OFX_ADDR)) * c.z / hx;
+        c.y = (sy - (float)GVAR(int32_t, G_GTE_OFY_ADDR)) * c.z / hy;
+        moves = c.z >= near_z && interp_static_prev(&c, &p);
+    }
+    if (moves && c.z >= near_z && p.z >= near_z)
+        for (k = 0; k < 4; k++) {   /* all four alike: the sprite shifts, it doesn't turn */
+            out[k].valid = REC_PERSP;
+            out[k].cx = c.x;
+            out[k].cy = c.y;
+            out[k].cz = c.z;
+            out[k].px = p.x;
+            out[k].py = p.y;
+            out[k].pz = p.z;
+            out[k].kx = 2.0f * hx;
+            out[k].ky = 2.0f * hy;
+            out[k].near_z = near_z;
+        }
+    if (q->shot >= 0) {
+        last[q->shot].frame = g_frame_no;
+        last[q->shot].timer = q->timer;
+        for (k = 0; k < 4; k++) {
+            last[q->shot].x[k] = v[k].x;
+            last[q->shot].y[k] = v[k].y;
+            last[q->shot].z[k] = v[k].z;
+        }
+    }
+    return out;
+}
+
 /* a draw of the world's ground: opaque world geometry the game draws with ZFUNC ALWAYS, which
    leaves no depth behind (world vertices have rhw = 0.1 / z exactly, which keeps 2D overlays out) */
 static int is_ground(const device *d, const gfx_vertex *v, DWORD n)
@@ -1831,6 +1898,15 @@ static HRESULT WINAPI dev_draw_prim(void **i, D3DPRIMITIVETYPE pt, DWORD fvf, LP
             s.z_bias = rule == 2;
         }
     }
+    /* Mega Man's buster shots: tested against the scene at their own depth (shotfx.c). The vertices
+       get that depth last, so everything before this reads the game's */
+    shotfx_quad sfx = { 0 };
+    int shot = n == 4 && shotfx_find((const void *)g_cur_pkt, &sfx);
+    if (shot) {
+        s.z_enable = 1;
+        s.z_write = 0;
+        s.z_func = D3DCMP_LESSEQUAL;
+    }
     rec_state(&s);
     ground = is_ground(d, (const gfx_vertex *)(g_display_raw_verts ? g_display_raw_verts : verts), n);
     if (g_fog_debug)
@@ -1898,6 +1974,8 @@ static HRESULT WINAPI dev_draw_prim(void **i, D3DPRIMITIVETYPE pt, DWORD fvf, LP
     }
     if (layer_tile)
         ;
+    else if (shot)
+        ;   /* (below, once it has its depth) */
     else if (rec_enabled() && g_cur_bucket == 4)
         prevs = world_prevs(g_display_raw_verts ? (const gfx_vertex *)g_display_raw_verts : (const gfx_vertex *)verts, n);
     else if (rec_enabled() && g_cur_bucket >= 5)
@@ -1930,6 +2008,19 @@ static HRESULT WINAPI dev_draw_prim(void **i, D3DPRIMITIVETYPE pt, DWORD fvf, LP
             verts = tv;
         }
         g_tint = 0;
+    }
+    if (shot) {
+        static gfx_vertex sq[4];
+        const gfx_vertex *raw = (const gfx_vertex *)(g_display_raw_verts ? g_display_raw_verts : verts);
+        DWORD q;
+        for (q = 0; q < n; q++) {
+            sq[q] = ((const gfx_vertex *)verts)[q];
+            sq[q].z = sfx.z / 16384.0f;   /* the world's vertex depth (rhw = 0.1 / z) */
+            sq[q].rhw = 0.1f / sq[q].z;
+        }
+        if (rec_enabled())
+            prevs = shot_prevs(raw, sq, n, &sfx);
+        verts = sq;
     }
     if (g_probe_armed)
         probe(d, (int)pt, (const gfx_vertex *)verts, n);

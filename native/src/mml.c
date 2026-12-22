@@ -23,6 +23,7 @@
 #include "ambience.h"
 #include "apicensus.h"
 #include "anim_blend.h"
+#include "shotfx.h"
 #include "cheats.h"
 #include "controls.h"
 #include "crosshair.h"
@@ -966,6 +967,7 @@ void mml_init(void)
     controls_style_notice(!GetPrivateProfileIntA("controls", "combat_style_seen", 0, g_ini));
     if (anim_blend_install())
         anim_blend_set(GetPrivateProfileIntA("video", "anim_blend", 1, g_ini));
+    shotfx_install(GetPrivateProfileIntA("video", "shot_fx", 1, g_ini));
     {
         char bp[16];
         ini_string("controls", "backpedal", "walk", bp, sizeof bp);
