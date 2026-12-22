@@ -105,6 +105,7 @@ typedef DWORD(WINAPI *xgs_t)(DWORD, xstate_t *);
 #define RECENTER_TICKS   24      /* 1/60 s: the camera reset swings the view back behind him this long... */
 #define RECENTER_EASE    0.2     /* ...easing in this share per 1/60 s */
 #define SH_LEVEL_TIME    24      /* 1/60 s: shoulder aim levels the view toward the horizon at first */
+#define OWN_TILT         64      /* ...but not a view the player tilted at least this far off the game camera's */
 #define LOCK_STEP_PCT    200     /* walk / backstep speed while locked on, % of stock */
 #define LOCK_SIDESTEP_PCT 500    /* sidestep while locked on (stock 0x20 is 1/16 of a run) */
 #define WS_SIDE_SIGN     1       /* side axis of player_apply_velocity: rel > 0 (right of the facing) = this * -side */
@@ -327,6 +328,8 @@ static int g_sh_mode, g_sh_side = 1;  /* over-the-shoulder lock-on camera; side 
    with free movement (instead of the original aim state, which roots Mega Man) */
 static volatile LONG sh_aim;
 static double sh_aim_age;   /* 1/60 s since shoulder aim began (the view levels at first) */
+static int own_tilt;        /* the player tilted the view since it last came from the game camera */
+static int sh_level;        /* this shoulder aim levels the view (not one the player tilted: issue #59) */
 static double sh_blend, sh_side_cur = 1.0;   /* eased: 0 classic .. 1 shoulder; -1 left .. +1 right */
 static int32_t *g_sh_target;          /* the view point handed to cam_apply_angles: in guest memory */
 static char g_ini_path[MAX_PATH];     /* (the shoulder side is remembered there) */
@@ -576,6 +579,12 @@ static double game_yaw(void)
 static double game_pitch(void)
 {
     return g_game_cam_valid ? (double)-signed12(g_game_pitch_ecx & 0xfff) : (double)signed12(RD16(G_CAM_PITCH));
+}
+
+static void pitch_from_game(void)
+{
+    st_pitch = clampd(game_pitch(), PITCH_LIMIT_DOWN, PITCH_LIMIT_UP);
+    own_tilt = 0;
 }
 
 static int orbit_allowed(void)
@@ -894,7 +903,7 @@ static void input_update(void)
     if (g_modern && ((f5 && !prev_key) || (click && !prev_click))) {
         if (!st_active) {
             st_yaw = game_yaw();
-            st_pitch = clampd(game_pitch(), PITCH_LIMIT_DOWN, PITCH_LIMIT_UP);
+            pitch_from_game();
             st_active = 1;
             log_printf("orbit ON (yaw %d pitch %d)", (int)st_yaw, (int)st_pitch);
         } else {
@@ -953,10 +962,10 @@ static void input_update(void)
         if (st_active && own && !cam_owned) {
             if (cam_fresh) {   /* after a load: behind him (the follow camera's rest: facing + 0x800) */
                 st_yaw = (double)((((RD32(G_PLAYER_FACING) >> 16) & 0xfff) + 0x800) & 0xfff);
-                st_pitch = clampd(game_pitch(), PITCH_LIMIT_DOWN, PITCH_LIMIT_UP);
+                pitch_from_game();
             } else {
                 st_yaw = game_yaw();
-                st_pitch = clampd(game_pitch(), PITCH_LIMIT_DOWN, PITCH_LIMIT_UP);
+                pitch_from_game();
             }
             cam_dist_cur = -1;
             log_printf("orbit: back from the game camera (yaw %d pitch %d%s)", (int)st_yaw, (int)st_pitch,
@@ -967,7 +976,7 @@ static void input_update(void)
         }
         if (st_active && allowed && !own) {   /* settling: the movement follows the game camera */
             st_yaw = game_yaw();
-            st_pitch = clampd(game_pitch(), PITCH_LIMIT_DOWN, PITCH_LIMIT_UP);
+            pitch_from_game();
         }
         st_allowed = allowed;
         cam_owned = own;
@@ -1035,8 +1044,11 @@ static void input_update(void)
             int was_sh = sh_aim;
             sh_aim = (g_sh_mode || g_aim_free) && hold && !lock_active;
             sh_aim_age = sh_aim && was_sh ? sh_aim_age + ticks : 0;
-            if (sh_aim && !was_sh)
-                log_printf("shoulder aim: on");
+            if (sh_aim && !was_sh) {
+                sh_level = !(own_tilt && fabs(st_pitch - clampd(game_pitch(), PITCH_LIMIT_DOWN,
+                                                                 PITCH_LIMIT_UP)) >= OWN_TILT);
+                log_printf("shoulder aim: on (%s, pitch %d)", sh_level ? "level" : "keeping the tilt", (int)st_pitch);
+            }
         }
     }
     /* camera aim: firing turns Mega Man to where the camera looks and he keeps moving freely
@@ -1078,6 +1090,7 @@ static void input_update(void)
         int live = g_modern && st_active && st_allowed && !cam_follow && !lock_active && !aiming;
         if (live && rc && !prev_rc) {
             rc_left = RECENTER_TICKS;
+            own_tilt = 0;
             log_printf("camera reset (yaw %d pitch %d, he faces %d)", (int)st_yaw, (int)st_pitch,
                        (int)((RD32(G_PLAYER_FACING) >> 16) & 0xfff));
         }
@@ -1111,21 +1124,24 @@ static void input_update(void)
         } else if (!aiming || lock_free || sh_aim) {
             st_yaw = fmod(st_yaw + mdx * MOUSE_YAW_PER_COUNT * g_mouse_scale * aim_scale + 65536.0, 65536.0);
         }
-        if (!aiming || lock_active || lock_free || sh_aim)
+        if (!aiming || lock_active || lock_free || sh_aim) {
             st_pitch = clampd(st_pitch - mdy * MOUSE_PITCH_PER_COUNT * g_mouse_scale * aim_scale *
                               (g_mouse_invert_y ? -1 : 1), PITCH_LIMIT_DOWN, PITCH_LIMIT_UP);
-        else {   /* stock aim (no target): the mouse turns and tilts Mega Man, see on_player_update */
+            if (mdy)
+                own_tilt = 1, sh_level = 0;
+        } else {   /* stock aim (no target): the mouse turns and tilts Mega Man, see on_player_update */
             InterlockedExchangeAdd(&g_aim_mdx, mdx);
             InterlockedExchangeAdd(&g_aim_mdy, mdy);
         }
     }
     if (lock_active) {
+        own_tilt = 0;
         n = stick_norm(p.sThumbRY);
         if (n != 0)
             st_pitch = clampd(st_pitch + g_pitch_speed * n * ticks, PITCH_LIMIT_DOWN, PITCH_LIMIT_UP);
     } else if (st_active && aiming && !lock_free && !sh_aim) {
         st_yaw = game_yaw();
-        st_pitch = clampd(game_pitch(), PITCH_LIMIT_DOWN, PITCH_LIMIT_UP);
+        pitch_from_game();
     } else {
         n = stick_norm(p.sThumbRX);
         if (n != 0) {
@@ -1134,11 +1150,13 @@ static void input_update(void)
                 st_yaw += 65536.0;
         }
         n = stick_norm(p.sThumbRY);   /* stick up tilts the view up */
-        if (n != 0)
+        if (n != 0) {
             st_pitch = clampd(st_pitch + g_pitch_speed * n * ticks * aim_scale, PITCH_LIMIT_DOWN, PITCH_LIMIT_UP);
-        else if (sh_aim && !g_sh_always && sh_aim_age < SH_LEVEL_TIME && !mdy)   /* shoulder aim starts level, at the horizon
-                                                                                     (not where the camera is already there) */
+            own_tilt = 1, sh_level = 0;
+        } else if (sh_aim && sh_level && !g_sh_always && sh_aim_age < SH_LEVEL_TIME) {
+            /* shoulder aim starts level, at the horizon (not where the camera is already there) */
             st_pitch += (0.0 - st_pitch) * (1.0 - pow(1.0 - 2 * SH_PITCH_EASE, ticks));
+        }
     }
 
     /* camera-relative movement on the left stick */
