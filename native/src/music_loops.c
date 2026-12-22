@@ -130,6 +130,53 @@ static int from_file(uint32_t nframes, uint32_t *start, uint32_t *end)
     return 0;
 }
 
+/* A file of the Unfinished Business mod: the built-in table has it with the length of the mod's tracks,
+ * 3 minutes at 44100 Hz (none of the original files is that long). Reads the 16 KB of the fingerprint. */
+#define MOD_FRAMES 7938000u
+
+static int is_mod_track(const char *path)
+{
+    static uint8_t mid[16384];
+    uint8_t h[12], c[8];
+    uint32_t n = 0, at = 12, i;
+    int hit = 0;
+    FILE *f;
+    if (fopen_s(&f, path, "rb") != 0 || !f)
+        return 0;
+    if (fread(h, 1, 12, f) == 12 && !memcmp(h, "RIFF", 4) && !memcmp(h + 8, "WAVE", 4))
+        while (at < 0x10000u && !fseek(f, (long)at, SEEK_SET) && fread(c, 1, 8, f) == 8) {
+            memcpy(&n, c + 4, 4);
+            if (memcmp(c, "data", 4) != 0) {
+                if (n > 0x10000u)
+                    break;
+                at += 8 + n + (n & 1);
+                continue;
+            }
+            if (n == MOD_FRAMES * 4u && !fseek(f, (long)(at + 8 + (((n - sizeof mid) / 2u) & ~3u)), SEEK_SET) &&
+                fread(mid, 1, sizeof mid, f) == sizeof mid) {
+                uint32_t v = fingerprint(mid, sizeof mid);
+                for (i = 0; i < sizeof g_known / sizeof g_known[0] && !hit; i++)
+                    hit = g_known[i].frames == MOD_FRAMES && g_known[i].hash == v;
+            }
+            break;
+        }
+    fclose(f);
+    return hit;
+}
+
+int music_is_unfinished(const char *dir)
+{
+    /* a few of its tracks: a folder where some were replaced since is still the mod's */
+    static const char *const T[] = { "00", "01", "04", "09", "0E", "19", "30", "36" };
+    char path[MAX_PATH];
+    int i, hits = 0;
+    for (i = 0; i < (int)(sizeof T / sizeof T[0]); i++) {
+        snprintf(path, sizeof path, "%s\\BGM\\MUSIC%s.WAV", dir, T[i]);
+        hits += is_mod_track(path);
+    }
+    return hits >= 3;
+}
+
 int music_loop(uint32_t buf, const uint8_t *mem, uint32_t size, uint32_t nframes, int rate,
                uint32_t *start, uint32_t *end, uint32_t *fade)
 {

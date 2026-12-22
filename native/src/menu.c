@@ -47,6 +47,7 @@
 #include "log.h"
 #include "menu.h"
 #include "menu_music.h"
+#include "music_loops.h"
 #include "plat.h"
 #include "toast.h"
 #include "texreplace.h"
@@ -652,6 +653,8 @@ static struct {
     int welcome_img;                        /* ... on its second step: which game the disc image is of */
     int onboard, onboard_sel, onboard_next; /* the start menu: the combat style prompt (none chosen yet); its button;
                                                shown after the import prompt */
+    int music_mod[2];                       /* each version's BGM folder has the Unfinished Business mod */
+    int modcard, modcard_sel;               /* the start menu: the prompt about it; its button */
     WORD pad_now;                           /* the controller's buttons this frame (menu_pad_buttons) */
     double back_at;                         /* in the game: the last Back press (twice quits) */
     int hold_kind, hold_ready;              /* in the game's menu: the way out being held (HOLD_*, 0); things were let go since it opened */
@@ -709,6 +712,8 @@ static unsigned reticle_rgb(void)
 {
     return M.reticle < NRETICLES ? RETICLES[M.reticle].rgb : M.reticle_rgb;
 }
+
+static const char *item_help(const item *it);
 
 static int gf_busy(void)
 {
@@ -1596,7 +1601,7 @@ static void value_text(int kind, char *out, size_t n)
             else
                 strcpy_s(out, n, "Choosing a disc");
         } else
-            strcpy_s(out, n, !M.ps1_built ? "Original" : M.ps1_on ? "PlayStation" : "Original");
+            strcpy_s(out, n, M.ps1_built && M.ps1_on ? "PlayStation" : M.music_mod[M.edition] ? "Unfinished Business" : "Original");
         break;
     case IT_UP_ACTION:
         switch (M.up_state) {
@@ -2246,7 +2251,7 @@ static void draw_start(int w, int h, float u, double t, float dt)
             _snprintf_s(help, sizeof help, _TRUNCATE, "What's new in %s:\n%s", M.up_ver, notes);
             wrapped(ix, y, iw, help, 0xFFD2DEEA, 0.86f);
         } else if (it) {
-            button_words(it->help ? it->help : "", help, sizeof help);
+            button_words(item_help(it), help, sizeof help);
             wrapped(ix, y, iw, help, 0xFFD2DEEA, 0.86f);
         } else {
             button_words("Starts the game with these settings. They're saved, and the in-game menu "
@@ -2301,6 +2306,7 @@ static void draw_start(int w, int h, float u, double t, float dt)
 
 static void draw_welcome(int w, int h);
 static void draw_onboard(int w, int h);
+static void draw_modcard(int w, int h);
 static void draw_cheats(int w, int h);
 static void draw_menu(void *user, int w, int h);
 
@@ -2311,6 +2317,8 @@ static void draw(void *user, int w, int h)
         draw_welcome(w, h);
     else if (M.start && M.onboard && M.shown > 0)
         draw_onboard(w, h);
+    else if (M.start && M.modcard && M.shown > 0)
+        draw_modcard(w, h);
     draw_cheats(w, h);
 }
 
@@ -2850,20 +2858,12 @@ static void welcome_input(int pressed)
     }
 }
 
-static void draw_welcome(int w, int h)
+/* a prompt over the start menu: a title, a text and a column of buttons (the last one is the way out) */
+static void draw_card(int w, int h, const char *title, const char *body, const char *const *l, int n, int cur,
+                      const char *back)
 {
     float u = gfx_ui_line(1.0f), pw = u * 24, ph, x, y, pad = u * 1.1f, ts = 0.7f, bh = u * 1.6f, ty;
     double t = now_s();
-    const char *const *l;
-    int n = welcome_labels(&l);
-    const char *body = M.welcome_img
-        ? "Pick the disc image of your game's CD: an .iso, or a .bin with its .cue. The game's files are read "
-          "straight from the image, so the original installer isn't needed, and the image isn't changed. Which "
-          "game is it?"
-        : "The project runs on your own copy of the PC game. Import it to start: pick the folder that has "
-          "MEGAMAN.EXE (Mega Man Legends, the US release) or ROCKMAN.EXE (Rockman DASH, the Japanese one), or "
-          "import straight from a disc image of the CD. Its files are copied into this app's folder; what you pick "
-          "isn't changed. The other version can be imported any time on the GAME page.";
     int i;
     float save = ui_alpha;
     if (pw > w - u * 2)
@@ -2887,7 +2887,7 @@ static void draw_welcome(int w, int h)
         ui_line(x + pw + th / 2, y + ph, x + pw - b, y + ph, th, COL_YELLOW);
     }
     ty = y + pad;
-    ui_text_outlined(UI_FONT_DISPLAY, x + pad, ty, "IMPORT YOUR GAME", 0xFFFFFFFF, 0xFF9EE2FF, ts, u * 0.06f,
+    ui_text_outlined(UI_FONT_DISPLAY, x + pad, ty, title, 0xFFFFFFFF, 0xFF9EE2FF, ts, u * 0.06f,
                      0xFF061226);
     ty += gfx_ui_font_line(UI_FONT_DISPLAY, ts) + u * 0.25f;
     gfx_ui_hgrad(x + pad, ty, pw - pad * 2, 1.5f, ui_col(0xA05CC8FF), ui_col(0x005CC8FF));
@@ -2896,7 +2896,7 @@ static void draw_welcome(int w, int h)
     for (i = 0; i < n; i++) {
         float bx = x + pad, bw = pw - pad * 2, lw = gfx_ui_font_width(UI_FONT_BODY, l[i], 0.95f);
         float lh = gfx_ui_font_line(UI_FONT_BODY, 0.95f);
-        int sel = i == M.welcome_sel;
+        int sel = i == cur;
         if (sel) {
             float pulse = 0.5f + 0.5f * sinf((float)t * 5.0f);
             ui_slant(bx - u * 0.1f, ty - u * 0.1f, bw + u * 0.2f, bh + u * 0.2f, bh * 0.4f,
@@ -2919,17 +2919,117 @@ static void draw_welcome(int w, int h)
             fx += ui_pad_face(fx, fy, r, PB_A) + u * 0.25f;
             fx += ui_text(fx, fy - lh / 2, "Select", COL_DIM, sc) + u * 0.7f;
             fx += ui_pad_face(fx, fy, r, PB_B) + u * 0.25f;
-            ui_text(fx, fy - lh / 2, M.welcome_img ? "Back" : "Later", COL_DIM, sc);
+            ui_text(fx, fy - lh / 2, back, COL_DIM, sc);
         } else {
             fx += ui_key_cap(fx, fy, r * 1.9f, "Arrows") + u * 0.25f;
             fx += ui_text(fx, fy - lh / 2, "Choose", COL_DIM, sc) + u * 0.7f;
             fx += ui_key_cap(fx, fy, r * 1.9f, "Enter") + u * 0.25f;
             fx += ui_text(fx, fy - lh / 2, "Select", COL_DIM, sc) + u * 0.7f;
             fx += ui_key_cap(fx, fy, r * 1.9f, "Esc") + u * 0.25f;
-            ui_text(fx, fy - lh / 2, M.welcome_img ? "Back" : "Later", COL_DIM, sc);
+            ui_text(fx, fy - lh / 2, back, COL_DIM, sc);
         }
     }
     ui_alpha = save;
+}
+
+static void draw_welcome(int w, int h)
+{
+    const char *const *l;
+    int n = welcome_labels(&l);
+    draw_card(w, h, "IMPORT YOUR GAME", M.welcome_img
+        ? "Pick the disc image of your game's CD: an .iso, or a .bin with its .cue. The game's files are read "
+          "straight from the image, so the original installer isn't needed, and the image isn't changed. Which "
+          "game is it?"
+        : "The project runs on your own copy of the PC game. Import it to start: pick the folder that has "
+          "MEGAMAN.EXE (Mega Man Legends, the US release) or ROCKMAN.EXE (Rockman DASH, the Japanese one), or "
+          "import straight from a disc image of the CD. Its files are copied into this app's folder; what you pick "
+          "isn't changed. The other version can be imported any time on the GAME page.",
+              l, n, M.welcome_sel, M.welcome_img ? "Back" : "Later");
+}
+
+/* The Unfinished Business music mod (music_loops.c knows its files) and the start menu: the Music row
+ * names it, and a prompt tells once how it differs and recommends the PlayStation music
+ * ([general] music_mod_seen). Not where the PlayStation music is on already. */
+static const char *const MODCARD_BTN[] = { "Use the PlayStation music", "Keep the mod's music" };
+
+static void music_mod_look(void)
+{
+    char d[MAX_PATH];
+    int k;
+    for (k = 0; k < 2; k++) {
+        gamefiles_dir(M.game_dir, k, d, sizeof d);
+        M.music_mod[k] = M.gf_ready[k] && music_is_unfinished(d);
+    }
+    M.modcard = M.music_mod[M.edition] && !M.ps1_on && !GetPrivateProfileIntA("general", "music_mod_seen", 0, M.ini);
+    M.modcard_sel = 0;
+    if (M.music_mod[0] || M.music_mod[1])
+        log_printf("menu: the BGM folder has the Unfinished Business mod's music%s", M.modcard ? " (told now)" : "");
+}
+
+static int classic_engine(void)   /* the 32-bit executable plays: Windows' own DirectSound, none of our music options */
+{
+#ifdef _WIN32
+    char s[32];
+    GetPrivateProfileStringA("general", "engine", "classic", s, sizeof s, M.ini);
+    return _stricmp(s, "standalone") != 0;
+#else
+    return 0;
+#endif
+}
+
+static void modcard_input(int pressed)
+{
+    int row;
+    if (plat_take_back() || (pressed & K_BACK)) {
+        M.modcard_sel = 1;
+        pressed |= K_OK;
+    }
+    if (pressed & (K_UP | K_LEFT | K_DOWN | K_RIGHT))
+        M.modcard_sel = !M.modcard_sel;
+    if (!(pressed & (K_OK | K_PLAY)))
+        return;
+    M.modcard = 0;
+    WritePrivateProfileStringA("general", "music_mod_seen", "1", M.ini);
+    log_printf("menu: Unfinished Business: %s", MODCARD_BTN[M.modcard_sel]);
+    if (M.modcard_sel == 1)
+        return;
+    set_page(PAGE_FILES);
+    row = start_row(IT_GF_MUSIC);
+    if (row >= 0) {   /* (its row shows the progress; made before: only switched on) */
+        M.cursor = row;
+        M.on_play = 0;
+        change_item(&g_items[row], 1);
+    }
+}
+
+static void draw_modcard(int w, int h)
+{
+    char body[900];
+    _snprintf_s(body, sizeof body, _TRUNCATE, "%s%s",
+                "Your music files come from the Unfinished Business mod. It works here, but it differs from the original: "
+                "the tracks are cut at 3 minutes, many are quieter, and the Game Over song is another one. The PlayStation "
+                "music is recommended instead, made from the disc image of your own US PlayStation copy. The GAME page "
+                "switches between the two at any time.",
+                classic_engine() ? " It needs the Recompiled executable (DISPLAY page)." : "");
+    draw_card(w, h, "MUSIC MOD FOUND", body, MODCARD_BTN, 2, M.modcard_sel, "Keep");
+}
+
+/* the row's help, the Music row's with the mod in the BGM folder */
+static const char *item_help(const item *it)
+{
+    if (it->kind != IT_GF_MUSIC || !M.music_mod[M.edition])
+        return it->help ? it->help : "";
+    return "The soundtrack. Your BGM folder has the Unfinished Business mod: its tracks are cut at 3 minutes (loop points "
+           "hide this in most of them), many are quieter (Music volume raises them) and the Game Over song is another "
+           "one. Recommended instead: the PlayStation version's songs. " OK_KEY " makes them from the disc image of your "
+           "own US PlayStation copy (about 400 MB, once), then switches between the two. Pick "
+#ifdef __ANDROID__
+           "the .bin (the first track's, if there are two).";
+#elif defined(_WIN32)
+           "its .cue, or the .bin of its first track. Needs the Recompiled executable (Display page).";
+#else
+           "its .cue, or the .bin of its first track.";
+#endif
 }
 
 /* The combat style prompt: shown in the start menu until a style is chosen ([controls]
@@ -3535,6 +3635,7 @@ void menu_frame(void)
                     WritePrivateProfileStringA("general", "edition", M.edition ? "japanese" : "us", M.ini);
                     _snprintf_s(M.gf_line, sizeof M.gf_line, _TRUNCATE, "Ready. Press %s to play.",
                                 M.pad_ui ? pad_word(PB_START) : "Enter");
+                    music_mod_look();
                     log_printf("menu: game files imported (the %s version)", M.gf_jp ? "Japanese" : "US");
                 } else {
                     M.gf_ready[M.gf_jp] = 0;
@@ -3609,6 +3710,10 @@ void menu_frame(void)
         }
         if (M.onboard) {
             onboard_input(pressed);
+            return;
+        }
+        if (M.modcard) {
+            modcard_input(pressed);
             return;
         }
         if (M.page == PG_DEV && (plat_take_back() || (pressed & K_BACK))) {   /* back to where it was opened */
@@ -4000,6 +4105,7 @@ int menu_start(const char *ini, const char *game_dir)
             M.ps1_built = ps1music_built(game_dir);
             GetPrivateProfileStringA("general", "music", "original", p, sizeof p, ini);
             M.ps1_on = _stricmp(p, "playstation") == 0;
+            music_mod_look();
         }
         if (update_can() && GetPrivateProfileIntA("general", "check_updates", 1, ini)) {   /* (Check on start) */
             M.up_started = 1;

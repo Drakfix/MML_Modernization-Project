@@ -205,7 +205,8 @@ https://github.com/user-attachments/assets/fb09b2bd-8df2-4b71-be05-b0ba29e5be6a
 - **Loop points:** tracks repeat from their loop point, as on the PlayStation, so an intro plays once.
   Replacement tracks can bring their own: a loop saved in the WAV file, or `BGM\loops.ini`.
 - **PlayStation music** (optional): the PlayStation version's songs in higher quality, made from a
-  disc image of your own copy.
+  disc image of your own copy. The start menu recognizes
+  the Unfinished Business music mod and recommends this instead, once.
 - **Cheat menu** (optional, off by default): F3, or Back + LB. Cheats belong to each save.
 - **Faster room transitions** (optional): 2, 4 or 8 times faster.
 - **All difficulties from the start** (optional). Saves are not changed.

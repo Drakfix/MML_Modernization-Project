@@ -3,6 +3,8 @@
 #include <stdint.h>
 
 void music_loops_install(const char *ini, const char *game_dir);
+/* the BGM folder in dir has the tracks of the Unfinished Business mod (the start menu tells) */
+int music_is_unfinished(const char *dir);
 /* for the music buffer (the DirectSound object buf) that starts looping; mem / size = its samples, nframes
    of them at rate Hz. 1 = go back from frame end to start, fading the last fade frames before end into
    those before start; 0 = loop the whole buffer */
