@@ -17,6 +17,8 @@ typedef struct {
 
 /* 0 if it isn't a readable disc image of this kind; err says why */
 iso *iso_open(const char *path, char *err, size_t errn);
+/* the same from an open file, which becomes the image's (closed here if it isn't one) */
+iso *iso_open_file(FILE *f, char *err, size_t errn);
 void iso_close(iso *d);
 void iso_root(iso *d, iso_ent *root);
 typedef void (*iso_visit)(void *user, const iso_ent *e);
@@ -24,6 +26,9 @@ typedef void (*iso_visit)(void *user, const iso_ent *e);
 int iso_each(iso *d, const iso_ent *dir, iso_visit cb, void *user);
 /* a file's bytes into out; done counts them as they go; 0 if the image or out failed */
 int iso_copy(iso *d, const iso_ent *file, FILE *out, volatile int64_t *done);
+
+/* a whole file into out (its size bytes); 0 if the image ends before it does */
+int iso_read(iso *d, const iso_ent *file, uint8_t *out);
 
 /* The import's rules (the ones for a folder): the DAT, BGM and SPH folders with everything in them,
    the version's program (MEGAMAN.EXE or ROCKMAN.EXE: jp picks which) and CAPCOM.AVI, as add(rel, lba,

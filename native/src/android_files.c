@@ -12,6 +12,7 @@
 
 #include "gamefiles.h"
 #include "log.h"
+#include "ps1music.h"
 #include "voice_build.h"
 
 /* MmlActivity's class and a static method of it (NULL if not there) */
@@ -162,7 +163,7 @@ int gamefiles_bundled_file(const char *name, const char *dir)
 
 /* ---- the extras: the subtitles come from MmlActivity (Java, Subtitles.java), the Japanese
    voices from voice_build.c on a thread of its own ---- */
-static int g_task;   /* 0, 1 subtitles, 2 voices */
+static int g_task;   /* 0, 1 subtitles, 2 voices, 3 the PlayStation music */
 static volatile int g_vstate;
 static volatile float g_vprogress;
 static char g_vmsg[200], g_us[MAX_PATH], g_jp[MAX_PATH];
@@ -216,12 +217,77 @@ void gamefiles_voices_begin(const char *us_dir, const char *jp_dir)
     }
 }
 
+/* the PlayStation music: MmlActivity shows the system's file picker and hands over the picked image's
+   file descriptor (ps1Image: 0 while it is open, then the descriptor, -1 none picked, -2 no picker) */
+static int g_ps1_fd;
+static int g_ps1_picking;
+
+static int SDLCALL ps1music_thread(void *unused)
+{
+    char msg[200] = "That file can't be read";
+    FILE *f = fdopen(g_ps1_fd, "rb");
+    int ok;
+    (void)unused;
+    ok = f && ps1music_build(g_us, NULL, f, msg, sizeof msg, &g_vprogress);
+    snprintf(g_vmsg, sizeof g_vmsg, "%s", ok ? "PlayStation music made" : msg);
+    g_vstate = ok ? TASK_DONE : TASK_FAILED;
+    return 0;
+}
+
+static int call_int(const char *name)
+{
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jclass c = env ? activity_class(env) : NULL;
+    jmethodID m = c ? (*env)->GetStaticMethodID(env, c, name, "()I") : NULL;
+    int r = m ? (*env)->CallStaticIntMethod(env, c, m) : -2;
+    clear_exception(env);
+    if (c)
+        (*env)->DeleteLocalRef(env, c);
+    return r;
+}
+
+void gamefiles_ps1music_begin(const char *dir)
+{
+    snprintf(g_us, sizeof g_us, "%s", dir);
+    snprintf(g_vmsg, sizeof g_vmsg, "%s", "Pick the disc image of your PlayStation CD (the .bin; the first track's if there are two)");
+    g_vprogress = 0;
+    g_vstate = TASK_RUNNING;
+    g_task = 3;
+    g_ps1_picking = 1;
+    call_int("pickPs1Image");
+}
+
+static void ps1music_picked(void)
+{
+    SDL_Thread *t;
+    int fd = call_int("ps1Image");
+    if (fd == 0)
+        return;
+    g_ps1_picking = 0;
+    if (fd < 0) {
+        snprintf(g_vmsg, sizeof g_vmsg, "%s", fd == -1 ? "No disc image picked" : "This device has no file picker");
+        g_vstate = TASK_FAILED;
+        return;
+    }
+    g_ps1_fd = fd;
+    snprintf(g_vmsg, sizeof g_vmsg, "%s", "Making the music from your PlayStation disc");
+    t = SDL_CreateThread(ps1music_thread, "mml-ps1music", NULL);
+    if (t)
+        SDL_DetachThread(t);
+    else {
+        snprintf(g_vmsg, sizeof g_vmsg, "%s", "Couldn't start");
+        g_vstate = TASK_FAILED;
+    }
+}
+
 int gamefiles_task_poll(char *status, size_t n, float *progress)
 {
     *progress = 0;
     if (n)
         status[0] = 0;
-    if (g_task == 2) {
+    if (g_task == 3 && g_ps1_picking)
+        ps1music_picked();
+    if (g_task >= 2) {
         *progress = g_vprogress;
         if (n)
             snprintf(status, n, "%s", g_vmsg);

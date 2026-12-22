@@ -90,7 +90,7 @@ static uint32_t call_game(uint32_t fn, uint32_t eax)
 static const char *track_name(uint32_t id)
 {
     uint32_t p = GVAR(uint32_t, G_FILE_TABLE + 4u * (id & 0xFFFFu));
-    return p >= 0x509000u && p < 0x559000u ? (const char *)GUEST(p) : "?";
+    return p >= 0x509000u ? (const char *)GUEST(p) : "?";   /* (ps1music.c's names lie past the program) */
 }
 
 /* that track is the one playing now */
@@ -295,7 +295,7 @@ static void on_play_music(regs_t *r)
      * taken for the sound bank entry (id - 0x80, below the table) and plays nothing: the boss theme
      * of the three Blumebears (MUSIC04) never started, the cutscene's carried on through the fight.
      * No sound has an ID below 0x80, so such a call is a track number. */
-    if (id < 0x80u && g_fix_text_music && strncmp(track_name(id), "BGM", 3) == 0) {
+    if (id < 0x3Eu && g_fix_text_music) {   /* (MUSIC00..MUSIC3D) */
         id |= 0x80000000u;
         r->eax = id;
         if (g_log)

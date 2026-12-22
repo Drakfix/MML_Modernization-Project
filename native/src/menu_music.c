@@ -9,6 +9,7 @@
 #include "input.h"
 #include "log.h"
 #include "menu_music.h"
+#include "ps1music.h"
 #include "volume.h"
 
 typedef struct { int format, channels, freq; } sdl_spec;   /* SDL_AudioSpec */
@@ -28,21 +29,41 @@ static struct {
 
 static SDL_AudioStream *g_stream;
 static uint8_t *g_buf;
-static uint32_t g_len;
+static uint32_t g_len, g_from;   /* what plays; the first byte of the repeats (a song with a loop: ps1music.c) */
 static float g_peak;   /* the track's loudest sample (how far the Music volume can take it up) */
 
 #define SDL_INIT_AUDIO_ 0x10u
 #define SDL_DEFAULT_PLAYBACK 0xFFFFFFFFu
 #define GAIN 0.7f
 
-void menu_music_start(const char *game_dir, const char *ini)
+/* the loop of a WAV that ends in a "smpl" chunk, in bytes of its 16-bit stereo samples */
+static void own_loop(const char *path)
+{
+    uint8_t c[68];
+    uint32_t v[2];
+    FILE *f = NULL;
+    g_from = 0;
+    if (fopen_s(&f, path, "rb") != 0 || !f)
+        return;
+    if (fseek(f, -68, SEEK_END) == 0 && fread(c, 1, 68, f) == 68 && memcmp(c, "smpl", 4) == 0) {
+        memcpy(v, c + 52, 8);
+        if (v[0] < v[1] && v[1] < g_len / 4) {
+            g_from = v[0] * 4;
+            g_len = (v[1] + 1) * 4;
+        }
+    }
+    fclose(f);
+}
+
+void menu_music_start(const char *home, const char *game_dir, const char *ini)
 {
     char name[64], path[MAX_PATH];
     sdl_spec spec;
     GetPrivateProfileStringA("general", "menu_music", "MUSIC30.WAV", name, sizeof name, ini);
     if (!name[0] || _stricmp(name, "off") == 0)
         return;
-    _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\BGM\\%s", game_dir, name);
+    if (!ps1music_file(ini, home, name, path, sizeof path))
+        _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\BGM\\%s", game_dir, name);
 #ifndef _WIN32
     {   /* SDL opens it itself: the path as the system has it */
         char real[MAX_PATH];
@@ -73,6 +94,8 @@ void menu_music_start(const char *game_dir, const char *ini)
     volume_load(ini);   /* [general] music_volume (the menu changes it live) */
     g_peak = spec.format == 0x8010 ? volume_peak(g_buf, g_len, 16) : spec.format == 0x0008 ? volume_peak(g_buf, g_len, 8) : 0.0f;
     sdl.SetAudioStreamGain(g_stream, GAIN * volume_gain(VOL_MUSIC, g_peak <= 0.0f, g_peak));
+    if (spec.format == 0x8010 && spec.channels == 2)
+        own_loop(path);
     sdl.PutAudioStreamData(g_stream, g_buf, (int)g_len);
     sdl.ResumeAudioStreamDevice(g_stream);
     log_printf("menu: music %s", name);
@@ -82,8 +105,8 @@ void menu_music_frame(float volume)
 {
     if (!g_stream)
         return;
-    if (sdl.GetAudioStreamQueued(g_stream) < (int)(g_len / 4))   /* the track again, before it runs out */
-        sdl.PutAudioStreamData(g_stream, g_buf, (int)g_len);
+    if (sdl.GetAudioStreamQueued(g_stream) < (int)((g_len - g_from) / 4))   /* the track again, before it runs out */
+        sdl.PutAudioStreamData(g_stream, g_buf + g_from, (int)(g_len - g_from));
     sdl.SetAudioStreamGain(g_stream, GAIN * volume * volume_gain(VOL_MUSIC, g_peak <= 0.0f, g_peak));
 }
 
@@ -95,4 +118,5 @@ void menu_music_stop(void)
     sdl.free(g_buf);
     g_stream = NULL;
     g_buf = NULL;
+    g_from = 0;
 }

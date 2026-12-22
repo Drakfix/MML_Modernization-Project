@@ -201,6 +201,10 @@ https://github.com/user-attachments/assets/fb09b2bd-8df2-4b71-be05-b0ba29e5be6a
 - **Separate volumes** for music, sound effects and voices. Music can go up to 400% for the quiet
   tracks some audio mods use, without distorting.
 - **Continuous music:** going into an area with the same track, such as a shop, keeps it playing.
+- **Loop points:** tracks repeat from their loop point, as on the PlayStation, so an intro plays once.
+  Replacement tracks can bring their own: a loop saved in the WAV file, or `BGM\loops.ini`.
+- **PlayStation music** (optional): the PlayStation version's songs in higher quality, made from a
+  disc image of your own copy.
 - **Cheat menu** (optional, off by default): F3, or Back + LB. Cheats belong to each save.
 - **Faster room transitions** (optional): 2, 4 or 8 times faster.
 - **All difficulties from the start** (optional). Saves are not changed.
@@ -350,6 +354,9 @@ game uses and leaves the picked folder unchanged. That folder can be deleted aft
 - **English subtitles** downloads the cutscene subtitles, then turns them on and off.
 - **Voice language** builds the Japanese voices from an imported Rockman DASH (about 260 MB),
   then switches between the two.
+- **Music** makes the PlayStation version's songs from a disc image of your own US PlayStation copy
+  (about 400 MB), then switches between the two soundtracks. Pick the `.bin`, or the `.cue` on
+  Windows and Linux.
 
 **Updating:** use **Update** in the start menu, or install the new APK over the old one. The
 imported game and the saves stay.

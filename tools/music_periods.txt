@@ -1,0 +1,6 @@
+# Loop lengths in seconds, from the loop marks of the PlayStation version's sequences, for tracks whose
+# length the audio search gets wrong. music_loops.py uses one only where the audio itself repeats at that
+# length, so a different soundtrack under the same names is not affected.
+MUSIC12 = 26.95
+MUSIC16 = 96
+MUSIC17 = 96

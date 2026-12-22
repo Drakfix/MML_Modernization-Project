@@ -54,6 +54,7 @@
 #include "anim_blend.h"
 #include "difficulty.h"
 #include "updater.h"
+#include "ps1music.h"
 #include "voice_build.h"
 #include "volume.h"
 
@@ -88,6 +89,8 @@ enum {
     /* the US version's extras: the English subtitles (A downloads them), the Japanese voices (A
        builds them from the Japanese version); then on / off */
     IT_GF_SUBS, IT_GF_VOICES,
+    /* the music: the PC version's or the PlayStation's (A makes it from the player's own disc, once) */
+    IT_GF_MUSIC,
     /* the start menu's updates (updater.h): check / install; the versions (keep these last: menu.c
        tells them apart by being >= IT_UP_ACTION) */
     IT_UP_ACTION, IT_UP_VERSION, IT_UP_LATEST,
@@ -314,6 +317,14 @@ static const item g_start_items[] = {
       "Diggers, Reaverbirds for Reaverbots, deflectors for refractors and the Great Legacy for the Mother Lode. "
       "The lines stay the US script's. Experimental.", CH_NAMES, NCH(CH_NAMES) },
     { PAGE_FILES, IT_SECTION, "Audio" },
+    { PAGE_FILES, IT_GF_MUSIC, "Music", "The soundtrack: the PC release's own files, or the PlayStation version's songs in "
+      "higher quality. " OK_KEY " makes them from the disc image of your own US PlayStation copy (about 400 MB, once), then "
+      "switches between the two. Pick its .cue, or the .bin of its first track. Both versions of the game use them; your "
+      "BGM folder isn't changed. Needs the Recompiled engine.", NULL, 0, PL_WIN | PL_LINUX },
+    { PAGE_FILES, IT_GF_MUSIC, "Music", "The soundtrack: the PC release's own files, or the PlayStation version's songs in "
+      "higher quality. " OK_KEY " makes them from the disc image of your own US PlayStation copy (about 400 MB, once; it can "
+      "take a few minutes), then switches between the two. Pick the .bin (the first track's, if there are two). Both "
+      "versions of the game use them; your BGM folder isn't changed.", NULL, 0, PL_ANDROID },
     { PAGE_FILES, IT_MUSIC_VOL, "Music volume", "The volume of the background music, apart from the other sounds. "
       "100% plays the music files as they are. Above 100% makes them louder, each track only as far as its loudest "
       "moment allows without distortion: quiet tracks (such as those of some audio mods, which can be 20 dB quieter "
@@ -612,7 +623,7 @@ static struct {
     float gf_progress;
     char gf_line[200];
     /* the US version's extras (gamefiles_task_poll): the one running (IT_GF_SUBS / IT_GF_VOICES, 0) */
-    int tk_kind, tk_state, subs_there, subs_on, voices_built, voices_jp;
+    int tk_kind, tk_state, subs_there, subs_on, voices_built, voices_jp, ps1_built, ps1_on;
     float tk_progress;
     char tk_line[200];
     /* the start menu's updates (updater.h) */
@@ -1281,6 +1292,15 @@ static void leave_game(int kind)
     }
 }
 
+/* the start menu's music from its beginning, with the version and soundtrack chosen now */
+static void menu_music_again(void)
+{
+    char d[MAX_PATH];
+    gamefiles_dir(M.game_dir, M.edition, d, sizeof d);
+    menu_music_stop();
+    menu_music_start(M.game_dir, d, M.ini);
+}
+
 static void change_item(const item *it, int dir)
 {
     if (it->kind == IT_GF_EDITION) {
@@ -1288,6 +1308,24 @@ static void change_item(const item *it, int dir)
         WritePrivateProfileStringA("general", "edition", M.edition ? "japanese" : "us", M.ini);
         M.kick_dir = dir;
         M.kick_at = now_s();
+        return;
+    }
+    if (it->kind == IT_GF_MUSIC) {
+        if (M.tk_state == TASK_RUNNING || gf_busy())
+            return;
+        if (M.ps1_built) {
+            M.ps1_on = !M.ps1_on;
+            WritePrivateProfileStringA("general", "music", M.ps1_on ? "playstation" : "original", M.ini);
+            menu_music_again();
+            M.kick_dir = dir;
+            M.kick_at = now_s();
+        } else if (dir > 0) {
+            M.tk_kind = it->kind;
+            M.tk_state = TASK_RUNNING;
+            M.tk_progress = 0;
+            M.tk_line[0] = 0;
+            gamefiles_ps1music_begin(M.game_dir);
+        }
         return;
     }
     if (it->kind == IT_GF_SUBS || it->kind == IT_GF_VOICES) {
@@ -1508,6 +1546,15 @@ static void value_text(int kind, char *out, size_t n)
         else
             strcpy_s(out, n, !M.voices_built ? "Not built" : M.voices_jp ? "Japanese" : "English");
         break;
+    case IT_GF_MUSIC:
+        if (M.tk_state == TASK_RUNNING && M.tk_kind == kind) {
+            if (M.tk_progress > 0)
+                _snprintf_s(out, n, _TRUNCATE, "Making it %d%%", (int)(M.tk_progress * 100));
+            else
+                strcpy_s(out, n, "Choosing a disc");
+        } else
+            strcpy_s(out, n, !M.ps1_built ? "Original" : M.ps1_on ? "PlayStation" : "Original");
+        break;
     case IT_UP_ACTION:
         switch (M.up_state) {
         case UPD_AVAILABLE: _snprintf_s(out, n, _TRUNCATE, "Install %s", M.up_ver); break;
@@ -1545,6 +1592,7 @@ static int toggle_state(int kind)
     case IT_GF_JP: return gf_busy() && M.gf_jp == (kind == IT_GF_JP) ? -1 : M.gf_ready[kind == IT_GF_JP];
     case IT_GF_SUBS: return M.tk_state == TASK_RUNNING && M.tk_kind == kind ? -1 : M.subs_there ? M.subs_on : 0;
     case IT_GF_VOICES: return M.tk_state == TASK_RUNNING && M.tk_kind == kind ? -1 : M.voices_built && M.voices_jp;
+    case IT_GF_MUSIC: return M.tk_state == TASK_RUNNING && M.tk_kind == kind ? -1 : M.ps1_built && M.ps1_on;
     case IT_CHEATS: return cheats_enabled();
     case IT_VSYNC: return M.vsync;
     case IT_SHOWFPS: return M.showfps;
@@ -1574,6 +1622,7 @@ static int gauge(int kind, int *total)
         *total = 10;
         return (int)(M.gf_progress * 10 + 0.5f);
     case IT_GF_VOICES:
+    case IT_GF_MUSIC:
         if (M.tk_state != TASK_RUNNING || M.tk_kind != kind)
             return -1;
         *total = 10;
@@ -2101,7 +2150,7 @@ static void draw_start(int w, int h, float u, double t, float dt)
         } else if (it && M.page == PAGE_FILES && M.tk_line[0] && it->kind == M.tk_kind) {
             strcpy_s(line, sizeof line, M.tk_line);
             line_col = M.tk_state == TASK_FAILED ? COL_WARN : line_col;
-            if (M.tk_state == TASK_RUNNING && M.tk_kind == IT_GF_VOICES)
+            if (M.tk_state == TASK_RUNNING && (M.tk_kind == IT_GF_VOICES || (M.tk_kind == IT_GF_MUSIC && M.tk_progress > 0)))
                 progress = M.tk_progress;
         }
         /* the name */
@@ -3439,6 +3488,8 @@ void menu_frame(void)
         if (M.tk_state == TASK_RUNNING) {   /* an extra goes on (the menu stays in use) */
             char line[200];
             int st = gamefiles_task_poll(line, sizeof line, &M.tk_progress);
+            if (M.tk_kind == IT_GF_MUSIC && M.tk_progress <= 0)
+                M.block = 1;   /* (the file picker is open: as for the import above) */
             if (line[0])
                 strcpy_s(M.tk_line, sizeof M.tk_line, line);
             if (st == TASK_DONE && M.tk_kind == IT_GF_SUBS) {
@@ -3446,6 +3497,11 @@ void menu_frame(void)
                 WritePrivateProfileStringA("general", "subtitles", "1", M.ini);
                 strcpy_s(M.tk_line, sizeof M.tk_line, "Subtitles downloaded and on. The Rockman DASH PSP English "
                          "project made them: github.com/JamesAZ0/RockmanDASH-PSP-English-Patcher");
+            } else if (st == TASK_DONE && M.tk_kind == IT_GF_MUSIC) {
+                M.ps1_built = M.ps1_on = 1;
+                WritePrivateProfileStringA("general", "music", "playstation", M.ini);
+                strcpy_s(M.tk_line, sizeof M.tk_line, "PlayStation music made and on.");
+                menu_music_again();
             } else if (st == TASK_DONE) {
                 M.voices_built = M.voices_jp = 1;
                 WritePrivateProfileStringA("general", "voices", "japanese", M.ini);
@@ -3855,6 +3911,9 @@ int menu_start(const char *ini, const char *game_dir)
             M.voices_built = voice_built(game_dir);
             GetPrivateProfileStringA("general", "voices", "english", p, sizeof p, ini);
             M.voices_jp = _stricmp(p, "japanese") == 0;
+            M.ps1_built = ps1music_built(game_dir);
+            GetPrivateProfileStringA("general", "music", "original", p, sizeof p, ini);
+            M.ps1_on = _stricmp(p, "playstation") == 0;
         }
         if (update_can() && GetPrivateProfileIntA("general", "check_updates", 1, ini)) {   /* (Check on start) */
             M.up_started = 1;
@@ -3875,7 +3934,7 @@ int menu_start(const char *ini, const char *game_dir)
                    M.gf_ready[0] ? "there" : "not there", M.gf_ready[1] ? "there" : "not there",
                    M.edition ? "Japanese" : "US");
         gamefiles_dir(game_dir, M.edition, music, sizeof music);   /* (its BGM folder) */
-        menu_music_start(music, ini);
+        menu_music_start(game_dir, music, ini);
     }
     while (!M.play) {
         if (!plat_pump() || M.quit) {

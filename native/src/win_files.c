@@ -19,6 +19,7 @@
 #include "isofs.h"
 #include "log.h"
 #include "subtitles_get.h"
+#include "ps1music.h"
 #include "voice_build.h"
 #include "win_http.h"
 
@@ -533,7 +534,7 @@ int gamefiles_import_poll(char *status, size_t n, float *progress)
 }
 
 /* ---- the US version's extras: the subtitles (subtitles_get.c) and the Japanese voices ---- */
-static int g_task;   /* 0, 1 subtitles, 2 voices */
+static int g_task;   /* 0, 1 subtitles, 2 voices, 3 the PlayStation music */
 static volatile int g_tstate = TASK_IDLE;
 static volatile float g_tprogress;
 static char g_tmsg[300], g_tdir[MAX_PATH], g_us[MAX_PATH], g_jpdir[MAX_PATH];
@@ -595,9 +596,73 @@ void gamefiles_voices_begin(const char *us_dir, const char *jp_dir)
     run(voices_thread);
 }
 
+/* a disc image from Windows' file picker: 1, 0 = none picked, -1 = no picker */
+static int pick_image(const WCHAR *title, char *out, int n)
+{
+    static const COMDLG_FILTERSPEC TYPES[] = { { L"Disc images (*.cue, *.bin, *.iso, *.img, *.mdf)", L"*.cue;*.bin;*.iso;*.img;*.mdf" },
+                                               { L"All files", L"*.*" } };
+    IFileOpenDialog *d = NULL;
+    IShellItem *item = NULL;
+    PWSTR path = NULL;
+    HRESULT hr;
+    int r = -1;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (SUCCEEDED(CoCreateInstance(&CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER, &IID_IFileOpenDialog, (void **)&d))) {
+        IFileOpenDialog_SetOptions(d, FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST);
+        IFileOpenDialog_SetFileTypes(d, 2, TYPES);
+        IFileOpenDialog_SetTitle(d, title);
+        hr = IFileOpenDialog_Show(d, g_owner);
+        if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+            r = 0;
+        else if (SUCCEEDED(hr) && SUCCEEDED(IFileOpenDialog_GetResult(d, &item)) &&
+                 SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &path)) &&
+                 WideCharToMultiByte(CP_ACP, 0, path, -1, out, n, NULL, NULL) > 0)
+            r = 1;
+        if (path)
+            CoTaskMemFree(path);
+        if (item)
+            IShellItem_Release(item);
+        IFileOpenDialog_Release(d);
+    }
+    CoUninitialize();
+    return r;
+}
+
+static DWORD WINAPI ps1music_thread(LPVOID unused)
+{
+    char image[MAX_PATH], msg[200];
+    int r = 1, ok;
+    DWORD k = GetEnvironmentVariableA("MML_PS1_IMAGE", image, sizeof image);   /* (test tools: no picker) */
+    (void)unused;
+    if (!k || k >= sizeof image)
+        r = pick_image(L"Pick the disc image of your Mega Man Legends PlayStation CD", image, sizeof image);
+    if (r <= 0) {
+        strcpy_s(g_tmsg, sizeof g_tmsg, r == 0 ? "No disc image picked" : "Windows' file picker couldn't be used");
+        g_tstate = TASK_FAILED;
+        return 0;
+    }
+    log_printf("gamefiles: the PlayStation music from %s", image);
+    strcpy_s(g_tmsg, sizeof g_tmsg, "Making the music from your PlayStation disc");
+    ok = ps1music_build(g_tdir, image, NULL, msg, sizeof msg, &g_tprogress);
+    strcpy_s(g_tmsg, sizeof g_tmsg, ok ? "PlayStation music made" : msg);
+    g_tstate = ok ? TASK_DONE : TASK_FAILED;
+    return 0;
+}
+
+void gamefiles_ps1music_begin(const char *dir)
+{
+    strcpy_s(g_tdir, sizeof g_tdir, dir);
+    strcpy_s(g_tmsg, sizeof g_tmsg, "Pick the disc image of your PlayStation CD (.cue, or its .bin)");
+    g_owner = GetForegroundWindow();
+    g_tprogress = 0;
+    g_tstate = TASK_RUNNING;
+    g_task = 3;
+    run(ps1music_thread);
+}
+
 int gamefiles_task_poll(char *status, size_t n, float *progress)
 {
-    *progress = g_task == 2 ? g_tprogress : 0;
+    *progress = g_task >= 2 ? g_tprogress : 0;
     if (n)
         strcpy_s(status, n, g_task ? g_tmsg : "");
     return g_task ? g_tstate : TASK_IDLE;

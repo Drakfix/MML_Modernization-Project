@@ -69,5 +69,8 @@ enum { TASK_IDLE, TASK_RUNNING, TASK_DONE, TASK_FAILED };
 void gamefiles_subtitles_begin(const char *dir);
 /* the Japanese voices (SPJ, DAJ) built into us_dir from the Japanese version in jp_dir (voice_build.h) */
 void gamefiles_voices_begin(const char *us_dir, const char *jp_dir);
+/* the PlayStation version's music (ps1music.h) made in dir from the player's own disc: the platform's
+   picker asks for its image first */
+void gamefiles_ps1music_begin(const char *dir);
 /* the running one's state; status: a line for the screen; progress 0..1 */
 int gamefiles_task_poll(char *status, size_t n, float *progress);

@@ -129,7 +129,7 @@ public class MmlActivity extends SDLActivity {
      * a folder of its own in it (gamefiles.h), so both can be there. */
     static final int IMPORT_IDLE = 0, IMPORT_PICKING = 1, IMPORT_COPYING = 2, IMPORT_DONE = 3,
                      IMPORT_FAILED = 4, IMPORT_CANCELLED = 5;
-    static final int REQ_PICK = 0x4D4D, REQ_PICK_IMAGE = 0x4D4E;
+    static final int REQ_PICK = 0x4D4D, REQ_PICK_IMAGE = 0x4D4E, REQ_PICK_PS1 = 0x4D4F;
     static final String[] DIRS = { "DAT", "BGM", "SPH", "MODERNIZATION" };   /* (compared in capitals) */
     static volatile int sState = IMPORT_IDLE;
     static volatile long sDone, sTotal;
@@ -187,6 +187,35 @@ public class MmlActivity extends SDLActivity {
         });
     }
 
+    /* ---- the PlayStation version's music (ps1music.c): the system's file picker for the disc image;
+     * android_files.c polls ps1Image: 0 while it is open, then the image's file descriptor (its to
+     * close), -1 nothing picked, -2 no picker ---- */
+    static volatile int sPs1Image;
+
+    public static int pickPs1Image() {
+        sPs1Image = 0;
+        mSingleton.runOnUiThread(new Runnable() {
+            public void run() {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri(
+                        "com.android.externalstorage.documents", "primary:Download"));
+                try {
+                    mSingleton.startActivityForResult(i, REQ_PICK_PS1);
+                } catch (Exception e) {
+                    sPs1Image = -2;
+                }
+            }
+        });
+        return 0;
+    }
+
+    public static int ps1Image() {
+        return sPs1Image;
+    }
+
     /* ---- the English subtitles for the cutscenes (Subtitles.java), on a thread of its own;
      * android_files.c polls subtitlesState: 1 running, 2 done, 3 failed ---- */
     static volatile int sSubState;
@@ -227,6 +256,18 @@ public class MmlActivity extends SDLActivity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_PICK_PS1) {
+            int fd = -1;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                try {
+                    fd = getContentResolver().openFileDescriptor(data.getData(), "r").detachFd();
+                } catch (Exception e) {
+                    fd = -1;
+                }
+            }
+            sPs1Image = fd;
+            return;
+        }
         if (requestCode == REQ_PICK_IMAGE) {
             if (resultCode != RESULT_OK || data == null || data.getData() == null) {
                 sMessage = "No disc image picked";

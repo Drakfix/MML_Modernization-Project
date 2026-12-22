@@ -23,6 +23,7 @@
 #include "log.h"
 #include "plat_sdl.h"
 #include "subtitles_get.h"
+#include "ps1music.h"
 #include "voice_build.h"
 
 /* mkdir -p of a real path (its last component too) */
@@ -443,7 +444,7 @@ int gamefiles_import_poll(char *status, size_t n, float *progress)
 }
 
 /* ---- the US version's extras: the Japanese voices from voice_build.c on a thread of its own ---- */
-static int g_task;   /* 0, 1 subtitles, 2 voices */
+static int g_task;   /* 0, 1 subtitles, 2 voices, 3 the PlayStation music */
 static volatile int g_vstate;
 static volatile float g_vprogress;
 static char g_vmsg[200], g_us[MAX_PATH], g_jpdir[MAX_PATH];
@@ -521,9 +522,65 @@ void gamefiles_voices_begin(const char *us_dir, const char *jp_dir)
     }
 }
 
+static char g_ps1[MAX_PATH], g_ps1_home[MAX_PATH];
+static int SDLCALL ps1music_thread(void *unused)
+{
+    char msg[200];
+    int ok;
+    (void)unused;
+    snprintf(g_vmsg, sizeof g_vmsg, "%s", "Making the music from your PlayStation disc");
+    ok = ps1music_build(g_ps1_home, g_ps1, NULL, msg, sizeof msg, &g_vprogress);
+    snprintf(g_vmsg, sizeof g_vmsg, "%s", ok ? "PlayStation music made" : msg);
+    g_vstate = ok ? TASK_DONE : TASK_FAILED;
+    return 0;
+}
+
+static void ps1music_start(void)
+{
+    SDL_Thread *t = SDL_CreateThread(ps1music_thread, "mml-ps1music", NULL);
+    if (t)
+        SDL_DetachThread(t);
+    else {
+        snprintf(g_vmsg, sizeof g_vmsg, "%s", "Couldn't start");
+        g_vstate = TASK_FAILED;
+    }
+}
+
+static void SDLCALL ps1_picked(void *unused, const char *const *files, int filter)
+{
+    (void)unused;
+    (void)filter;
+    if (!files || !files[0]) {
+        snprintf(g_vmsg, sizeof g_vmsg, "%s", files ? "No disc image picked"
+                                                    : "This desktop has no file picker (install zenity or xdg-desktop-portal)");
+        g_vstate = TASK_FAILED;
+        return;
+    }
+    snprintf(g_ps1, sizeof g_ps1, "%s", files[0]);
+    ps1music_start();
+}
+
+void gamefiles_ps1music_begin(const char *dir)
+{
+    static const SDL_DialogFileFilter FILTERS[] = { { "Disc images", "cue;bin;iso;img;mdf" }, { "All files", "*" } };
+    const char *given = getenv("MML_PS1_IMAGE");   /* (test tools: no picker) */
+    char home[MAX_PATH];
+    snprintf(g_ps1_home, sizeof g_ps1_home, "%s", dir);
+    snprintf(home, sizeof home, "%s/", getenv("HOME") ? getenv("HOME") : "");
+    snprintf(g_vmsg, sizeof g_vmsg, "%s", "Pick the disc image of your PlayStation CD (.cue, or its .bin)");
+    g_vprogress = 0;
+    g_vstate = TASK_RUNNING;
+    g_task = 3;
+    if (given && given[0]) {
+        snprintf(g_ps1, sizeof g_ps1, "%s", given);
+        ps1music_start();
+    } else
+        SDL_ShowOpenFileDialog(ps1_picked, NULL, plat_sdl_window(), FILTERS, 2, home, false);
+}
+
 int gamefiles_task_poll(char *status, size_t n, float *progress)
 {
-    *progress = g_task == 2 ? g_vprogress : 0;
+    *progress = g_task >= 2 ? g_vprogress : 0;
     if (n)
         snprintf(status, n, "%s", g_task ? g_vmsg : "");
     return g_task ? g_vstate : TASK_IDLE;

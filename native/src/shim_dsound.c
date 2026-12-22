@@ -25,6 +25,7 @@
 
 #include "input.h"
 #include "log.h"
+#include "music_loops.h"
 #include "recomp_rt.h"
 #include "shim.h"
 #include "volume.h"
@@ -118,6 +119,8 @@ typedef struct {
     uint32_t mem, size;           /* guest sample memory */
     int channels, bits, rate, align;
     int playing, looping;
+    uint32_t loop_start, loop_end;   /* a looping buffer jumps from loop_end back to loop_start (frames; 0, 0: the whole buffer) */
+    uint32_t loop_fade;              /* frames before loop_end that fade into those before loop_start */
     int tail;                     /* frames left of the grace after a notified one-shot ended (see mix_buffer) */
     uint64_t pos;                 /* frames, 32.32 fixed point */
     int32_t volume, pan;          /* DirectSound units (hundredths of a dB) */
@@ -254,11 +257,20 @@ static void mix_buffer(dsbuf *b, float *out, int frames)
     const uint8_t *mem = HPTR(b->mem);
     uint32_t nframes = b->size / (uint32_t)b->align;
     uint64_t step = ((uint64_t)(uint32_t)b->rate << 32) / OUT_RATE, end = (uint64_t)nframes << 32;
+    uint32_t lend = nframes, lstart = 0;   /* where a looping buffer ends and where it goes back to */
+    uint32_t lfade = 0;
     uint32_t start_byte = (uint32_t)(b->pos >> 32) * (uint32_t)b->align;
     uint64_t advanced = 0;
     int i, stereo = b->channels == 2;
     if (!nframes)
         return;
+    if (b->looping && b->loop_end > b->loop_start && b->loop_end <= nframes) {   /* loop points (music_loops.c) */
+        lstart = b->loop_start;
+        lend = b->loop_end;
+        end = (uint64_t)lend << 32;
+        if (b->loop_fade <= lstart && b->loop_fade < lend - lstart)
+            lfade = b->loop_fade;
+    }
     if (b->tail > 0) {   /* ended, still "playing" for a moment: silence */
         b->tail -= frames;
         if (b->tail <= 0) {
@@ -270,8 +282,8 @@ static void mix_buffer(dsbuf *b, float *out, int frames)
     for (i = 0; i < frames; i++) {
         uint32_t f0 = (uint32_t)(b->pos >> 32), f1 = f0 + 1;
         float t = (float)(uint32_t)b->pos * (1.0f / 4294967296.0f), l, r;
-        if (f1 >= nframes)
-            f1 = b->looping ? 0 : f0;
+        if (f1 >= lend)
+            f1 = b->looping ? lstart : f0;
         l = sample_at(b, mem, f0, 0);
         l += (sample_at(b, mem, f1, 0) - l) * t;
         if (stereo) {
@@ -280,13 +292,30 @@ static void mix_buffer(dsbuf *b, float *out, int frames)
         } else {
             r = l;
         }
+        if (lfade && f0 >= lend - lfade && f0 < lend) {
+            /* A loop whose two ends are alike but not the same samples: fade from the end into the audio
+               that leads up to the start (one loop length earlier), so the jump lands where it is. */
+            uint32_t g0 = f0 - (lend - lstart), g1 = g0 + 1;
+            float u = ((float)(f0 - (lend - lfade)) + t) / (float)lfade, l2, r2;
+            l2 = sample_at(b, mem, g0, 0);
+            l2 += (sample_at(b, mem, g1, 0) - l2) * t;
+            if (stereo) {
+                r2 = sample_at(b, mem, g0, 1);
+                r2 += (sample_at(b, mem, g1, 1) - r2) * t;
+            } else {
+                r2 = l2;
+            }
+            l += (l2 - l) * u;
+            r += (r2 - r) * u;
+        }
         out[2 * i] += l * b->gain_l;
         out[2 * i + 1] += r * b->gain_r;
         b->pos += step;
         advanced += step;
         if (b->pos >= end) {
             if (b->looping) {
-                b->pos -= end;
+                uint64_t from = (uint64_t)lstart << 32;
+                b->pos = from + (b->pos - end) % (end - from);
             } else {   /* the end: stopped, back at the start (as Windows does) */
                 notify_span(b, start_byte, b->size - start_byte);
                 /* The game starts the second part of a two-part sound (the skates' engine) when it sees
@@ -571,6 +600,7 @@ static uint32_t b_play(const uint32_t *a)
 {
     dsbuf *b = buf_of(a[0]);
     int cat;
+    uint32_t ls = 0, le = 0, lf = 0;
     if (!b)
         return DSERR_INVALIDPARAM;
     /* which kind of sound (the game's music and voice entries hold the buffer now); a static
@@ -578,6 +608,10 @@ static uint32_t b_play(const uint32_t *a)
     cat = volume_category(a[0], b->channels);
     if (cat == VOL_MUSIC && !b->stream)
         music_peak(b);
+    /* loop points of a music track (music_loops.c; reads a file, so not under the mixer's lock) */
+    if ((a[3] & DSBPLAY_LOOPING) && cat == VOL_MUSIC && !b->stream && b->size && b->align &&
+        !music_loop(a[0], HPTR(b->mem), b->size, b->size / (uint32_t)b->align, b->rate, &ls, &le, &lf))
+        ls = le = lf = 0;
     lock();
     if (cat == VOL_VOICE) {
         /* One voice at a time (issue #54). The game starts a line by detaching the playing one (it
@@ -596,6 +630,9 @@ static uint32_t b_play(const uint32_t *a)
     b->cat_gain = volume_gain(cat, b->stream, b->peak);
     set_gains(b);
     b->looping = (a[3] & DSBPLAY_LOOPING) != 0;
+    b->loop_start = ls;
+    b->loop_end = le;
+    b->loop_fade = lf;
     b->tail = 0;
     b->playing = 1;
     unlock();

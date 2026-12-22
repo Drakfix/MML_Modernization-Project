@@ -394,6 +394,11 @@ void gamefiles_voices_begin(const char *us_dir, const char *jp_dir)
     (void)jp_dir;
 }
 
+void gamefiles_ps1music_begin(const char *dir)
+{
+    (void)dir;
+}
+
 int gamefiles_task_poll(char *status, size_t n, float *progress)
 {
     if (n)

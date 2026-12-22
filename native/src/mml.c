@@ -64,6 +64,8 @@
 #include "widecull.h"
 #include "volume.h"
 #include "music_keep.h"
+#include "music_loops.h"
+#include "ps1music.h"
 
 
 static char g_game_dir[MAX_PATH];   /* the playing version's folder: its program, data and saves */
@@ -984,6 +986,8 @@ void mml_init(void)
     ambience_install(g_ini);   /* room ambience loops ([general] ambience_loop) */
     volume_install(g_ini);     /* music, effect and voice volumes ([general] music_volume, ...) */
     music_keep_install(g_ini); /* music carries on between areas; [debug] bgm_log */
+    music_loops_install(g_ini, g_game_dir);   /* loop points ([general] music_loops) */
+    ps1music_install(g_ini, g_home);          /* [general] music=playstation: the songs made from the player's disc */
     {   /* the Japanese names in the US text: the dialogue as it loads, the labels, the subtitles below */
         char nm[16];
         ini_string("general", "names", "us", nm, sizeof nm);

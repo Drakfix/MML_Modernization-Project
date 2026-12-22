@@ -99,14 +99,9 @@ static int volume_at(FILE *f, int ss, int doff, int type, uint8_t sec[2048], uin
 
 iso *iso_open(const char *path, char *err, size_t errn)
 {
-    static const int GEO[][2] = { { 2048, 0 }, { 2352, 16 }, { 2352, 24 }, { 2336, 8 } };
     char real[1024];
-    uint8_t sec[2048];
-    iso *d;
     size_t n = strlen(path);
     FILE *f;
-    int g, found = -1;
-    uint32_t lba;
     put(real, sizeof real, path);
     if (n > 4 && ieq(path + n - 4, ".cue")) {   /* the .cue: its first FILE, beside it */
         FILE *c = open_read(path);
@@ -161,6 +156,16 @@ iso *iso_open(const char *path, char *err, size_t errn)
         put(err, errn, "That disc image can't be read");
         return NULL;
     }
+    return iso_open_file(f, err, errn);
+}
+
+iso *iso_open_file(FILE *f, char *err, size_t errn)
+{
+    static const int GEO[][2] = { { 2048, 0 }, { 2352, 16 }, { 2352, 24 }, { 2336, 8 } };
+    uint8_t sec[2048];
+    iso *d;
+    int g, found = -1;
+    uint32_t lba;
     for (g = 0; g < 4 && found < 0; g++)
         if (volume_at(f, GEO[g][0], GEO[g][1], 1, sec, 16))
             found = g;
@@ -262,6 +267,19 @@ int iso_each(iso *d, const iso_ent *dir, iso_visit cb, void *user)
         cb(user, &e);
     }
     free(buf);
+    return 1;
+}
+
+int iso_read(iso *d, const iso_ent *file, uint8_t *out)
+{
+    uint32_t at;
+    uint8_t sec[2048];
+    for (at = 0; at < file->size; at += 2048) {
+        uint32_t k = file->size - at < 2048 ? file->size - at : 2048;
+        if (!read_sector(d, file->lba + at / 2048, sec))
+            return 0;
+        memcpy(out + at, sec, k);
+    }
     return 1;
 }
 
