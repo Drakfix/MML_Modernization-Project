@@ -141,8 +141,13 @@ static void on_sound_stop(regs_t *r)
 /* [general] louder_explosions: the explosions (the sounds of channel 23) are as loud as the other effects and
  * overlap. The PC release's sound bank has the PlayStation's tone volumes in its samples (the boss's
  * explosion, 0x91, is a 3000-sample blip 20 dB below full scale), and the game lets one sound of a channel
- * play at a time: each explosion cuts the one before. */
+ * play at a time: each explosion cuts the one before.
+ * The Jet Skates share the channel: their engine (0x8C, a start and a part that loops) runs until the sound
+ * of stopping (0x8E) takes the channel from it. Neither is an explosion, and a sound that loops is always
+ * left for the game to stop. */
 #define LOUD_CHANNEL 23u
+#define SND_SKATES      0x8Cu
+#define SND_SKATES_STOP 0x8Eu
 #define LOUD_PEAK    0.75f   /* the loudest effects peak at 0.6 to 0.8 */
 #define LOUD_MAX     8.0f
 
@@ -219,16 +224,21 @@ static void louden_part(uint32_t part)
         log_printf("sound: an explosion sample made %.1fx louder (peak %.2f)", gain, top);
 }
 
+static int loops(uint32_t entry)   /* a bank entry with a part that loops (the second one) */
+{
+    return GVAR(uint32_t, entry + 4) != 0;
+}
+
 /* Before the game plays a sound (FUN_004D89E4, FUN_004D8BC3): an explosion gets louder samples while its
  * bank entry has no buffer yet (the game copies the samples into the buffer when it makes it), is not cut
  * by what its channel holds (the game stops the holder first: there is none), and its buffers may be started
  * again while they play (our mixer lets the earlier start play on: dsound_overlap). */
 static void loud_sound(uint32_t id)
 {
-    uint32_t entry = 0;
+    uint32_t entry = 0, holder;
     const uint8_t *info;
     int b;
-    if (!g_loud || id < 0x80u || id >= 0x280u)
+    if (!g_loud || id < 0x80u || id >= 0x280u || id == SND_SKATES || id == SND_SKATES_STOP)
         return;
     info = (const uint8_t *)GUEST(G_SOUND_INFO + (id - 0x80u) * 4u);
     if (info[3] != LOUD_CHANNEL)
@@ -238,19 +248,17 @@ static void loud_sound(uint32_t id)
             entry = 0x56220Cu + 0x10u * info[1] + 0x808u * (uint32_t)b;
             break;
         }
-    if (!entry)
+    if (!entry || loops(entry))
         return;
     if (!GVAR(uint32_t, entry + 8))
         louden_part(GVAR(uint32_t, entry));
-    if (!GVAR(uint32_t, entry + 12))
-        louden_part(GVAR(uint32_t, entry + 4));
 #ifdef MML_RUNNER
     if (GVAR(uint32_t, entry + 8))
         dsound_overlap(GVAR(uint32_t, entry + 8));
-    if (GVAR(uint32_t, entry + 12))
-        dsound_overlap(GVAR(uint32_t, entry + 12));
 #endif
-    GVAR(uint32_t, G_CHANNELS + 0x10u * LOUD_CHANNEL) = 0;
+    holder = GVAR(uint32_t, G_CHANNELS + 0x10u * LOUD_CHANNEL);
+    if (holder && !loops(holder))
+        GVAR(uint32_t, G_CHANNELS + 0x10u * LOUD_CHANNEL) = 0;
 }
 
 /* Issue #48: the elevator's sound dropped out. The game places a sound in the world (FUN_004D8BC3) by
