@@ -224,13 +224,14 @@ static const item g_game_items[] = {
 /* ---- the start menu's pages: every setting ----
    Names and descriptions say what each setting technically is and what it costs, as a PC game's
    settings do; the description is also where a newcomer finds out what it means. */
-static const char *const START_PAGES[] = { "GAME", "DISPLAY", "GRAPHICS", "CONTROLS", "COMBAT", "BUTTONS" };
+static const char *const START_PAGES[] = { "GAME", "DISPLAY", "GRAPHICS", "CONTROLS", "COMBAT", "BUTTONS", "DEVELOPER" };
 #define PAGE_FILES 0   /* GAME: the versions (imported where there is an importer), language, launch, updates */
 #define PG_DISPLAY 1
 #define PG_GRAPHICS 2
 #define PG_CONTROLS 3
 #define PG_COMBAT 4    /* the combat style and every aiming / shooting option */
 #define PG_BUTTONS 5
+#define PG_DEV 6       /* for modders and testing: a last tab that held Y opens and that goes when it is left */
 
 static const choice CH_RENDERER[] = { { "Direct3D 11", "video.renderer=mml;video.backend=d3d11" },
                                       { "Vulkan", "video.renderer=mml;video.backend=vulkan" },
@@ -265,6 +266,17 @@ static const choice CH_ROLL[] = { { "Original", "controls.roll_speed=512;control
                                   { "Fast", "controls.roll_speed=768;controls.roll_anim=50" },
                                   { "Snappy", "controls.roll_speed=896;controls.roll_anim=80" } };
 static const choice CH_UPDATES[] = { { "On", "general.check_updates=1" }, { "Off", "general.check_updates=0" } };
+static const choice CH_SOUNDPACKS[] = { { "On", "sounds.replace=1" }, { "Off", "sounds.replace=0" } };
+static const choice CH_SOUNDDUMP[] = { { "Off", "sounds.dump=0" }, { "On", "sounds.dump=1" } };
+static const choice CH_LOOPS[] = { { "On", "general.music_loops=1" }, { "Off", "general.music_loops=0" } };
+static const choice CH_ONEHIT[] = { { "Off", "debug.one_hit=0" }, { "On", "debug.one_hit=1" } };
+static const choice CH_NODAMAGE[] = { { "Off", "debug.no_damage=0" }, { "On", "debug.no_damage=1" } };
+static const choice CH_MAXBUSTER[] = { { "Off", "debug.max_buster=0" }, { "On", "debug.max_buster=1" } };
+static const choice CH_CAPTURE[] = { { "Off", "debug.capture=0" }, { "F8", "debug.capture=1" } };
+static const choice CH_SOUNDLOG[] = { { "Off", "debug.bgm_log=0" }, { "Music", "debug.bgm_log=1" },
+                                      { "Music and effects", "debug.bgm_log=2" } };
+static const choice CH_VOICELOG[] = { { "Off", "debug.voice_log=0" }, { "On", "debug.voice_log=1" } };
+static const choice CH_PERFLOG[] = { { "Off", "debug.perf_log=0" }, { "On", "debug.perf_log=1" } };
 static const choice CH_TEXDUMP[] = { { "Off", "textures.dump=0" }, { "On", "textures.dump=1" } };
 static const choice CH_ACTION[] = { { "Jump", "=jump" }, { "Shoot", "=shoot" }, { "Special", "=special" },
                                     { "Talk / check", "=talk" }, { "Roll", "=roll" }, { "Aim / lock-on", "=aim" },
@@ -320,7 +332,7 @@ static const item g_start_items[] = {
     { PAGE_FILES, IT_GF_MUSIC, "Music", "The soundtrack: the PC release's own files, or the PlayStation version's songs in "
       "higher quality. " OK_KEY " makes them from the disc image of your own US PlayStation copy (about 400 MB, once), then "
       "switches between the two. Pick its .cue, or the .bin of its first track. Both versions of the game use them; your "
-      "BGM folder isn't changed. Needs the Recompiled engine.", NULL, 0, PL_WIN | PL_LINUX },
+      "BGM folder isn't changed. Needs the Recompiled executable (Display page).", NULL, 0, PL_WIN | PL_LINUX },
     { PAGE_FILES, IT_GF_MUSIC, "Music", "The soundtrack: the PC release's own files, or the PlayStation version's songs in "
       "higher quality. " OK_KEY " makes them from the disc image of your own US PlayStation copy (about 400 MB, once; it can "
       "take a few minutes), then switches between the two. Pick the .bin (the first track's, if there are two). Both "
@@ -440,15 +452,42 @@ static const item g_start_items[] = {
       "release did. Maximum keeps the full-detail models at any distance, at a small GPU cost." },
     { PG_GRAPHICS, IT_HDTEX, "Texture replacement", "Loads replacement textures (HD texture packs) from "
       "Modernization\\textures. Off uses the game's original textures." },
-    { PG_GRAPHICS, IT_CHOICE, "Texture dump", "For making texture packs: writes every texture the game uses, once, "
-      "to Modernization\\textures\\dump as a PNG. Turn it off again for normal play: writing the files costs a little "
-      "time whenever a new texture appears.", CH_TEXDUMP, NCH(CH_TEXDUMP) },
     { PG_GRAPHICS, IT_ANIMBLEND, "Animation blending", "Mega Man's animation changes cross-fade over a "
       "fraction of a second instead of snapping from one pose to the next: raising and lowering the buster, "
       "starting and stopping, turning a run into a backpedal, landing." },
     { PG_GRAPHICS, IT_HUD_SCALE, "HUD size", "The size of the HUD in the screen corners: the life and weapon "
       "gauges and the minimap. Each one shrinks toward its own corner, so it stays in one piece. Widescreen only; "
       "dialogue, menus and the boss gauge keep their size." },
+
+    /* ---- DEVELOPER ---- */
+    { PG_DEV, IT_SECTION, "Mods" },
+    { PG_DEV, IT_CHOICE, "Sound packs", "Plays the WAV files in Modernization\\sounds in place of the game's effects, "
+      "voice lines and cutscene recordings. Off plays the game's own. Needs the Recompiled executable (Display page). The guide is "
+      "docs/SOUND-PACKS.md in the project's repository.", CH_SOUNDPACKS, NCH(CH_SOUNDPACKS) },
+    { PG_DEV, IT_CHOICE, "Sound dump", "For making sound packs: the next time the game starts, it writes every effect, "
+      "voice line and cutscene recording to Modernization\\sounds\\dump as WAV files (about 300 MB). That start takes "
+      "longer. It happens once: delete the dump folder to write it again. Needs the Recompiled executable (Display page).", CH_SOUNDDUMP,
+      NCH(CH_SOUNDDUMP) },
+    { PG_DEV, IT_CHOICE, "Texture dump", "For making texture packs: writes every texture the game uses, once, "
+      "to Modernization\\textures\\dump as a PNG. Turn it off again for normal play: writing the files costs a little "
+      "time whenever a new texture appears.", CH_TEXDUMP, NCH(CH_TEXDUMP) },
+    { PG_DEV, IT_CHOICE, "Music loop points", "On: a track repeats from its loop point, so its intro plays once. The point "
+      "comes from BGM\\loops.ini, the WAV file itself or the built-in list. Off: the whole file repeats, as in the "
+      "original. Needs the Recompiled executable (Display page).", CH_LOOPS, NCH(CH_LOOPS) },
+    { PG_DEV, IT_SECTION, "Testing" },
+    { PG_DEV, IT_CHOICE, "One-hit kills", "Every hit on an enemy defeats it. For getting through fights quickly while "
+      "testing.", CH_ONEHIT, NCH(CH_ONEHIT) },
+    { PG_DEV, IT_CHOICE, "No damage", "Enemy hits don't take any health.", CH_NODAMAGE, NCH(CH_NODAMAGE) },
+    { PG_DEV, IT_CHOICE, "Full buster power", "The buster has its highest attack, energy, range and rapid values, "
+      "whatever is equipped.", CH_MAXBUSTER, NCH(CH_MAXBUSTER) },
+    { PG_DEV, IT_CHOICE, "Frame capture", "F8 writes what the game draws in one frame to the capture folder, for "
+      "reporting a graphics problem.", CH_CAPTURE, NCH(CH_CAPTURE), WL },
+    { PG_DEV, IT_SECTION, "Log file (mml.log)" },
+    { PG_DEV, IT_CHOICE, "Sounds", "Names each music track as it starts, or every effect too: useful for finding out "
+      "which file a sound is.", CH_SOUNDLOG, NCH(CH_SOUNDLOG) },
+    { PG_DEV, IT_CHOICE, "Voice lines", "Names the bank and the number of each voice line and cutscene recording as it "
+      "plays, the same as in the sound dump's file names.", CH_VOICELOG, NCH(CH_VOICELOG) },
+    { PG_DEV, IT_CHOICE, "Performance", "Writes how long frames take to draw.", CH_PERFLOG, NCH(CH_PERFLOG) },
 
     /* ---- CONTROLS ---- */
     { PG_CONTROLS, IT_SECTION, "Scheme" },
@@ -579,7 +618,7 @@ static const item *g_items = g_game_items;
 static int NITEMS = (int)(sizeof g_game_items / sizeof g_game_items[0]);
 static const char *const *PAGES = GAME_PAGES;
 static int NPAGES = (int)(sizeof GAME_PAGES / sizeof GAME_PAGES[0]);
-#define MAX_ITEMS 128
+#define MAX_ITEMS 160
 /* (the per-item state below is MAX_ITEMS long: a table that outgrows it stops the build) */
 typedef char start_items_fit[sizeof g_start_items / sizeof g_start_items[0] <= MAX_ITEMS ? 1 : -1];
 typedef char game_items_fit[sizeof g_game_items / sizeof g_game_items[0] <= MAX_ITEMS ? 1 : -1];
@@ -616,6 +655,9 @@ static struct {
     double back_at;                         /* in the game: the last Back press (twice quits) */
     int hold_kind, hold_ready;              /* in the game's menu: the way out being held (HOLD_*, 0); things were let go since it opened */
     double hold_since;                      /* ... since when */
+    int dev_from;                           /* the page the DEVELOPER page was opened from */
+    int dev_ready;                          /* the start menu: Y was let go since the last time */
+    double dev_since;                       /* Y (the keyboard's too) held since, 0: not held */
     /* the start menu's game files (gamefiles.h) */
     int gf_ready[2], gf_state, gf_jp;       /* each version there (US, Japanese); the one importing */
     int gf_image;                           /* ... from a disc image (not a folder) */
@@ -2228,15 +2270,30 @@ static void draw_start(int w, int h, float u, double t, float dt)
             fx += ui_key_cap(fx, fy, r * 1.9f, "Start") + u * 0.3f;
             fx += ui_text(fx, fy - lh / 2, "Play", COL_YELLOW, sc) + u * 1.0f;
             fx += ui_pad_face(fx, fy, r, PB_B) + u * 0.3f;
-            ui_text(fx, fy - lh / 2, "Quit", COL_DIM, sc);
+            ui_text(fx, fy - lh / 2, M.page == PG_DEV ? "Back" : "Quit", COL_DIM, sc);
         } else {
             static const char *const K[] = { "Arrows", "Choose", "Space", "Change", "Q / E", "Page", "Enter", "Play",
                                              "Esc", "Quit" };
             int k;
             for (k = 0; k < 5; k++) {
                 fx += ui_key_cap(fx, fy, r * 1.9f, K[2 * k]) + u * 0.3f;
-                fx += ui_text(fx, fy - lh / 2, K[2 * k + 1], k == 3 ? COL_YELLOW : COL_DIM, sc) + u * 1.0f;
+                fx += ui_text(fx, fy - lh / 2, k == 4 && M.page == PG_DEV ? "Back" : K[2 * k + 1], k == 3 ? COL_YELLOW : COL_DIM, sc) + u * 1.0f;
             }
+        }
+        if (M.dev_since > 0 && t - M.dev_since > 0.2) {   /* at the right, only while Y is held: filling up */
+            const char *what = M.page == PG_DEV ? "Back" : "Developer page";
+            float hold = (float)((t - M.dev_since) / HOLD_S), cap = M.pad_ui ? r * 2 : ui_cap_width(r * 1.9f, "Y");
+            float hw = gfx_ui_font_width(UI_FONT_BODY, "Hold", sc), ww = gfx_ui_font_width(UI_FONT_BODY, what, sc);
+            float all = hw + cap + ww + u * 0.6f, rx = x1 - u * 0.2f - all;
+            if (hold > 1)
+                hold = 1;
+            ui_text(rx, fy - lh / 2, "Hold", COL_DIM, sc);
+            if (M.pad_ui)
+                ui_pad_face(rx + hw + u * 0.3f, fy, r, PB_Y);
+            else
+                ui_key_cap(rx + hw + u * 0.3f, fy, r * 1.9f, "Y");
+            ui_text(rx + hw + cap + u * 0.6f, fy - lh / 2, what, COL_YELLOW, sc);
+            gfx_ui_rect(rx, fy + r + u * 0.08f, all * hold, u * 0.09f, ui_col(COL_YELLOW));
         }
     }
 }
@@ -2587,7 +2644,7 @@ static void draw_menu(void *user, int w, int h)
 
 enum { K_UP = 1, K_DOWN = 2, K_LEFT = 4, K_RIGHT = 8, K_OK = 16, K_BACK = 32, K_TOGGLE = 64,
        K_PREV = 128, K_NEXT = 256, K_PLAY = 512,
-       K_HOLD_MENU = 1024, K_HOLD_QUIT = 2048,
+       K_HOLD_MENU = 1024, K_HOLD_QUIT = 2048, K_DEV = 8192,
        K_CHEATS = 4096 };   /* F3 / Back + LB: the cheat menu */   /* Back / F2 alone, Start / F4 alone: held, the game menu's ways out */
 
 static int read_keys(WORD *buttons)
@@ -2605,6 +2662,7 @@ static int read_keys(WORD *buttons)
         if ((p.wButtons & BTN_DPAD_RIGHT) || p.sThumbLX > 16000) k |= K_RIGHT;
         if (p.wButtons & BTN_A) k |= K_OK;
         if (p.wButtons & BTN_B) k |= K_BACK;
+        if (M.start && p.wButtons == BTN_Y) k |= K_DEV;
         if (p.wButtons & BTN_LB) k |= K_PREV;
         if (p.wButtons & BTN_RB) k |= K_NEXT;
         if ((p.wButtons & (BTN_BACK | BTN_LB | BTN_START)) == (BTN_BACK | BTN_LB)) k |= K_CHEATS;
@@ -2630,6 +2688,7 @@ static int read_keys(WORD *buttons)
         if (KEY(VK_ESCAPE) || KEY(VK_BACK)) kb |= K_BACK;
         if (KEY('Q') || KEY(VK_PRIOR)) kb |= K_PREV;
         if (KEY('E') || KEY(VK_NEXT)) kb |= K_NEXT;
+        if (M.start && KEY('Y')) kb |= K_DEV;
         if (KEY(VK_F1)) kb |= K_TOGGLE;
         if (KEY(VK_F3)) kb |= K_CHEATS;
         if (KEY(VK_F2)) kb |= K_HOLD_MENU;
@@ -2665,6 +2724,8 @@ static void set_page(int page)
     int list[MAX_ITEMS], n, first;
     M.on_play = 0;
     M.page = (page + NPAGES) % NPAGES;
+    if (M.start && M.page != PG_DEV)
+        NPAGES = PG_DEV;   /* (the DEVELOPER page goes when it is left) */
     n = page_list(M.page, list);
     first = end_row(list, n, 1);
     M.cursor = first >= 0 ? list[first] : 0;
@@ -3549,6 +3610,10 @@ void menu_frame(void)
             onboard_input(pressed);
             return;
         }
+        if (M.page == PG_DEV && (plat_take_back() || (pressed & K_BACK))) {   /* back to where it was opened */
+            set_page(M.dev_from);
+            return;
+        }
         if (plat_take_back() || (pressed & K_BACK)) {   /* B or Android's Back: close the app */
             M.quit = 1;
             return;
@@ -3610,6 +3675,25 @@ void menu_frame(void)
             M.hold_kind = 0;
             M.hold_ready = 0;
             leave_game(h);
+            return;
+        }
+    }
+    if (M.start) {   /* held Y: the DEVELOPER page, or back from it */
+        if (!(keys & K_DEV)) {
+            M.dev_ready = 1;
+            M.dev_since = 0;
+        } else if (M.dev_ready && !M.dev_since) {
+            M.dev_since = now_s();
+        } else if (M.dev_ready && now_s() - M.dev_since >= HOLD_S) {
+            M.dev_ready = 0;
+            M.dev_since = 0;
+            if (M.page == PG_DEV) {
+                set_page(M.dev_from);
+            } else {
+                M.dev_from = M.page;
+                NPAGES = PG_DEV + 1;
+                set_page(PG_DEV);
+            }
             return;
         }
     }
@@ -3888,7 +3972,7 @@ int menu_start(const char *ini, const char *game_dir)
     g_items = g_start_items;
     NITEMS = (int)(sizeof g_start_items / sizeof g_start_items[0]);
     PAGES = START_PAGES;
-    NPAGES = (int)(sizeof START_PAGES / sizeof START_PAGES[0]);
+    NPAGES = PG_DEV;   /* (without the DEVELOPER page: held Y opens it) */
     M.start = 1;
     load_values(ini, game_dir);
     {

@@ -22,6 +22,7 @@
 #include "log.h"
 #include "music_keep.h"
 #include "recomp.h"
+#include "soundpack.h"
 #include "volume.h"
 
 #define G_FN_PLAY_MUSIC     GA(0x4D89E4u)   /* EAX = ID (bit 31: music), EDX = flags */
@@ -177,7 +178,7 @@ static void louden_part(uint32_t part)
         }
         p += 8 + sz + (sz & 1u);
     }
-    if (!pcm || !n || (bits != 8 && bits != 16))
+    if (!pcm || !n || (bits != 8 && bits != 16) || soundpack_has(pcm, n))   /* (a sound pack has its own version) */
         return;
     if (bits == 8) {
         for (i = 0; i < n; i++) {

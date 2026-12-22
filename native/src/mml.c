@@ -66,6 +66,7 @@
 #include "music_keep.h"
 #include "music_loops.h"
 #include "ps1music.h"
+#include "soundpack.h"
 
 
 static char g_game_dir[MAX_PATH];   /* the playing version's folder: its program, data and saves */
@@ -699,6 +700,7 @@ static void on_frame(regs_t *r)
     clipfix_frame();
     toast_frame();
     lockon_frame();
+    soundpack_frame();   /* (a conversation waits for a longer voice line) */
     terrain_frame();
     fog_frame();
 }
@@ -987,6 +989,13 @@ void mml_init(void)
     volume_install(g_ini);     /* music, effect and voice volumes ([general] music_volume, ...) */
     music_keep_install(g_ini); /* music carries on between areas; [debug] bgm_log */
     music_loops_install(g_ini, g_game_dir);   /* loop points ([general] music_loops) */
+    {   /* sound packs */
+        char v[16];
+        ini_string("general", "voices", "english", v, sizeof v);
+        soundpack_install(g_home, g_game_dir, GetPrivateProfileIntA("sounds", "replace", 1, g_ini),
+                          GetPrivateProfileIntA("sounds", "dump", 0, g_ini),
+                          addr_game == GAME_US && _stricmp(v, "japanese") == 0);
+    }
     ps1music_install(g_ini, g_home);          /* [general] music=playstation: the songs made from the player's disc */
     {   /* the Japanese names in the US text: the dialogue as it loads, the labels, the subtitles below */
         char nm[16];

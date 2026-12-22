@@ -17,8 +17,10 @@
 #include "datafix.h"
 #include "log.h"
 #include "names.h"
+#include "wavfile.h"
 #include "recomp_rt.h"
 #include "shim.h"
+#include "soundpack.h"
 
 #define MAX_FILES  64
 #define HANDLE_BASE 0x7F000000u   /* far above any kernel handle value */
@@ -47,6 +49,53 @@ static mem_file *mem_of(uint32_t h)
 #define fseek64 fseeko
 #define ftell64 ftello
 #endif
+
+static char *g_voices[MAX_FILES];      /* a voice bank (*.WBK) open here: its path */
+static uint32_t g_voice_table[MAX_FILES];   /* the length of its table of clips, at the start */
+
+static void note_voices(FILE *f, const char *path, int i)
+{
+    size_t n = strlen(path);
+    free(g_voices[i]);
+    g_voices[i] = n > 4 && _stricmp(path + n - 4, ".WBK") == 0 ? _strdup(path) : NULL;
+    if (g_voices[i]) {
+        uint8_t t[4] = { 0 };
+        fseek64(f, 0, SEEK_SET);   /* (patched_file leaves a big file at its end) */
+        if (fread(t, 1, 4, f) != 4)
+            memset(t, 0, 4);
+        memcpy(&g_voice_table[i], t, 4);
+        fseek64(f, 0, SEEK_SET);
+    }
+}
+
+/* a music file (BGM\\MUSICxx.WAV) the game's own reader can't cope with, as most audio programs write them
+   (24 bits, float, more chunks: silence, GitHub issue #57): 16-bit PCM with its loop (wavfile.c). 1 = served */
+static int tidy_music(FILE *f, const char *path, int i)
+{
+    const char *n = strrchr(path, '/'), *b = strrchr(path, '\\');
+    uint8_t *d, *out = NULL;
+    char why[120] = "";
+    int64_t size;
+    size_t on = 0;
+    n = b && (!n || b > n) ? b : n;
+    n = n ? n + 1 : path;
+    if (_strnicmp(n, "MUSIC", 5) != 0 || strlen(n) != 11 || fseek64(f, 0, SEEK_END) != 0 || (size = ftell64(f)) <= 0 || size > (1 << 30))
+        return 0;
+    fseek64(f, 0, SEEK_SET);
+    d = (uint8_t *)malloc((size_t)size);
+    if (d && fread(d, 1, (size_t)size, f) == (size_t)size && !wav_plain(d, (size_t)size)) {
+        out = wav_tidy(d, (size_t)size, &on, why, sizeof why);
+        log_printf(out ? "bgm: %s made readable for the game (16 bits)" : "bgm: %s can't be played: %s", n, why);
+    }
+    free(d);
+    fseek64(f, 0, SEEK_SET);
+    if (!out)
+        return 0;
+    g_mem[i].data = out;
+    g_mem[i].size = on;
+    g_mem[i].pos = 0;
+    return 1;
+}
 
 /* the file just opened for reading, as the game gets it: with our fixes to its data (datafix.c)
    and the Japanese names in its text (names.c). Into memory (1), or nothing to change (0) */
@@ -185,12 +234,13 @@ static uint32_t sh_create_file(const uint32_t *a)
         shim_set_error(errno == ENOENT ? not_found(path) : error_from_errno());
         return 0xFFFFFFFFu;
     }
-    if (exists && !wr && disp == OPEN_EXISTING && patched_file(f, path, i)) {
+    if (exists && !wr && disp == OPEN_EXISTING && (tidy_music(f, path, i) || patched_file(f, path, i))) {
         fclose(f);   /* (served from memory: g_mem[i]) */
         shim_set_error(0);
         return HANDLE_BASE + 4u * (uint32_t)i;
     }
     g_files[i] = f;
+    note_voices(f, path, i);
     shim_set_error(exists && (disp == OPEN_ALWAYS || disp == CREATE_ALWAYS) ? ERROR_ALREADY_EXISTS : 0);
     return HANDLE_BASE + 4u * (uint32_t)i;
 }
@@ -220,7 +270,13 @@ static uint32_t sh_read_file(const uint32_t *a)
         shim_set_error(ok ? 0 : GetLastError());
         return (uint32_t)ok;
     }
-    n = fread(HPTR(a[1]), 1, a[2], f);
+    {
+        int i = (int)((a[0] - HANDLE_BASE) / 4);
+        int64_t at = g_voices[i] ? ftell64(f) : -1;
+        n = fread(HPTR(a[1]), 1, a[2], f);
+        if (at >= 0 && n >= 8 && at + 8 <= (int64_t)g_voice_table[i])   /* where the clip about to play starts and ends */
+            soundpack_clip(g_voices[i], (uint32_t)(at / 4), HPTR(a[1]));
+    }
     if (a[3])
         put32(a[3], (uint32_t)n);
     if (n < a[2] && ferror(f)) {

@@ -28,6 +28,7 @@
 #include "music_loops.h"
 #include "recomp_rt.h"
 #include "shim.h"
+#include "soundpack.h"
 #include "volume.h"
 
 #define DS_OK              0u
@@ -127,6 +128,11 @@ typedef struct {
     int cat, stream;              /* music / effect / voice (volume.h, from its last Play); refilled */
     float peak, cat_gain;         /* its loudest sample (0 not measured); the setting's gain for it */
     float gain_l, gain_r;
+    const sound_rep *rep;         /* a sound pack's samples to play instead (soundpack.c); pos counts their frames then */
+    const sound_rep *over;        /* a cutscene's other recording, played while the game's stream runs unheard */
+    uint64_t over_pos;            /* its frames, 32.32 */
+    int begun;                    /* it has played before (over is settled) */
+    int looked, rate0;            /* rep is up to date with the samples; the rate the buffer was made with */
     int overlap;                  /* a start while it plays leaves the earlier start playing (dsound_overlap) */
     int nnotify;
     uint32_t notify_at[MAX_NOTIFY], notify_ev[MAX_NOTIFY];
@@ -219,9 +225,26 @@ static void set_gains(dsbuf *b)
 
 /* ---- the mixer (SDL's audio thread, under the mutex) ---- */
 
+/* what a buffer plays: its samples, or the sound pack's */
+static uint32_t frames_of(const dsbuf *b)
+{
+    return b->rep ? b->rep->frames : b->size / (uint32_t)b->align;
+}
+
+/* a frame of that as a byte offset in the game's buffer (its notifications, the play position) */
+static uint32_t byte_of(const dsbuf *b, uint32_t frame)
+{
+    if (b->rep)
+        frame = (uint32_t)((uint64_t)frame * (b->size / (uint32_t)b->align) / b->rep->frames);
+    return frame * (uint32_t)b->align;
+}
+
 static float sample_at(const dsbuf *b, const uint8_t *mem, uint32_t frame, int ch)
 {
-    const uint8_t *p = mem + (size_t)frame * (size_t)b->align + (size_t)(ch * (b->bits / 8));
+    const uint8_t *p;
+    if (b->rep)
+        return (float)b->rep->pcm[(size_t)frame * (size_t)b->rep->channels + (size_t)ch] / 32768.0f;
+    p = mem + (size_t)frame * (size_t)b->align + (size_t)(ch * (b->bits / 8));
     if (b->bits == 8)
         return ((float)p[0] - 128.0f) / 128.0f;
     {
@@ -255,15 +278,18 @@ static void notify_stop(const dsbuf *b)
 static void mix_buffer(dsbuf *b, float *out, int frames)
 {
     const uint8_t *mem = HPTR(b->mem);
-    uint32_t nframes = b->size / (uint32_t)b->align;
-    uint64_t step = ((uint64_t)(uint32_t)b->rate << 32) / OUT_RATE, end = (uint64_t)nframes << 32;
+    uint32_t nframes = frames_of(b), rate = (uint32_t)b->rate;
+    uint64_t step, end = (uint64_t)nframes << 32;
     uint32_t lend = nframes, lstart = 0;   /* where a looping buffer ends and where it goes back to */
     uint32_t lfade = 0;
-    uint32_t start_byte = (uint32_t)(b->pos >> 32) * (uint32_t)b->align;
+    uint32_t start_byte = byte_of(b, (uint32_t)(b->pos >> 32));
     uint64_t advanced = 0;
-    int i, stereo = b->channels == 2;
+    int i, stereo = (b->rep ? b->rep->channels : b->channels) == 2;
     if (!nframes)
         return;
+    if (b->rep)   /* (the game can change a buffer's rate: by as much) */
+        rate = (uint32_t)((uint64_t)b->rep->rate * rate / (uint32_t)b->rate0);
+    step = ((uint64_t)rate << 32) / OUT_RATE;
     if (b->looping && b->loop_end > b->loop_start && b->loop_end <= nframes) {   /* loop points (music_loops.c) */
         lstart = b->loop_start;
         lend = b->loop_end;
@@ -308,6 +334,17 @@ static void mix_buffer(dsbuf *b, float *out, int frames)
             l += (l2 - l) * u;
             r += (r2 - r) * u;
         }
+        if (b->over) {
+            uint32_t o0 = (uint32_t)(b->over_pos >> 32), ch = (uint32_t)b->over->channels;
+            l = r = 0.0f;
+            if (o0 + 1 < b->over->frames) {
+                const int16_t *o = b->over->pcm + (size_t)o0 * ch;
+                float u = (float)(uint32_t)b->over_pos * (1.0f / 4294967296.0f);
+                l = ((float)o[0] + (float)(o[ch] - o[0]) * u) / 32768.0f;
+                r = ((float)o[ch - 1] + (float)(o[2 * ch - 1] - o[ch - 1]) * u) / 32768.0f;
+                b->over_pos += ((uint64_t)(uint32_t)b->over->rate << 32) / OUT_RATE;
+            }
+        }
         out[2 * i] += l * b->gain_l;
         out[2 * i + 1] += r * b->gain_r;
         b->pos += step;
@@ -337,7 +374,7 @@ static void mix_buffer(dsbuf *b, float *out, int frames)
     if ((advanced >> 32) >= nframes)
         notify_span(b, start_byte, b->size);
     else
-        notify_span(b, start_byte, ((uint32_t)(b->pos >> 32) * (uint32_t)b->align + b->size - start_byte) % b->size);
+        notify_span(b, start_byte, (byte_of(b, (uint32_t)(b->pos >> 32)) + b->size - start_byte) % b->size);
 }
 
 static long g_vol_gen;   /* the volume settings' change count the gains are from */
@@ -429,6 +466,7 @@ static void buf_free(dsbuf *b)
     b->playing = 0;
     b->used = 0;
     unlock();
+    soundpack_stream_free(b->over);
     if (b->mem)
         guest_free(b->mem);
     if (b->notify_obj)
@@ -482,7 +520,7 @@ static uint32_t b_get_current_position(const uint32_t *a)
     if (!b)
         return DSERR_INVALIDPARAM;
     lock();
-    play = (uint32_t)(b->pos >> 32) * (uint32_t)b->align;
+    play = byte_of(b, (uint32_t)(b->pos >> 32));
     unlock();
     if (a[1])
         put32(a[1], play);
@@ -548,6 +586,7 @@ static uint32_t b_lock(const uint32_t *a)
     if (off >= b->size || n > b->size)
         return DSERR_INVALIDPARAM;
     DLOG("dsound: lock %d %X+%X", (int)(b - g_buf), off, n);
+    b->looked = 0;   /* (new samples) */
     put32(a[3], b->mem + off);
     if (off + n <= b->size) {
         put32(a[4], n);
@@ -596,11 +635,27 @@ void dsound_overlap(uint32_t obj)
 }
 
 /* Play(this, reserved, priority, flags) */
+int dsound_voice_overrun(void)
+{
+    int k, r = 0;
+    if (!g_mutex)
+        return 0;
+    lock();
+    for (k = 0; k < MAX_BUFFERS && !r; k++) {
+        const dsbuf *b = &g_buf[k];
+        if (b->used && b->playing && !b->looping && !b->tail && b->cat == VOL_VOICE && b->rep)
+            r = (double)(b->pos >> 32) / b->rep->rate > (double)(b->size / (uint32_t)b->align) / b->rate0;
+    }
+    unlock();
+    return r;
+}
+
 static uint32_t b_play(const uint32_t *a)
 {
     dsbuf *b = buf_of(a[0]);
     int cat;
     uint32_t ls = 0, le = 0, lf = 0;
+    const sound_rep *rep, *over = NULL;
     if (!b)
         return DSERR_INVALIDPARAM;
     /* which kind of sound (the game's music and voice entries hold the buffer now); a static
@@ -612,7 +667,23 @@ static uint32_t b_play(const uint32_t *a)
     if ((a[3] & DSBPLAY_LOOPING) && cat == VOL_MUSIC && !b->stream && b->size && b->align &&
         !music_loop(a[0], HPTR(b->mem), b->size, b->size / (uint32_t)b->align, b->rate, &ls, &le, &lf))
         ls = le = lf = 0;
+    rep = b->rep;
+    if (!b->looked && !b->primary && !b->stream && b->size) {
+        rep = cat == VOL_MUSIC ? NULL : soundpack_get(HPTR(b->mem), b->size);
+        b->looked = 1;
+    }
+    if (!b->begun && b->stream && (a[3] & DSBPLAY_LOOPING) && a[0] == get32(0x55D5C0u + 8u))   /* (the voice entry's stream) */
+        over = soundpack_stream();
     lock();
+    if (!b->begun) {
+        b->begun = 1;
+        b->over = over;
+        b->over_pos = 0;
+    }
+    if (rep != b->rep) {
+        b->rep = rep;
+        b->pos = 0;
+    }
     if (cat == VOL_VOICE) {
         /* One voice at a time (issue #54). The game starts a line by detaching the playing one (it
            only releases a buffer that has stopped, so the old one plays on): skipping through a
@@ -660,6 +731,8 @@ static uint32_t b_set_current_position(const uint32_t *a)
             }
     }
     b->pos = (uint64_t)(a[1] / (uint32_t)b->align) << 32;
+    if (b->rep)
+        b->pos = (uint64_t)((uint64_t)(a[1] / (uint32_t)b->align) * b->rep->frames / (b->size / (uint32_t)b->align)) << 32;
     unlock();
     DLOG("dsound: position %d = %u", (int)(b - g_buf), a[1]);
     return DS_OK;
@@ -824,6 +897,7 @@ static uint32_t d_create_sound_buffer(const uint32_t *a)
     }
     b->refs = 1;
     b->cat_gain = 1.0f;
+    b->rate0 = b->rate;
     b->obj = new_object(g_vt_buf, (uint32_t)i);
     set_gains(b);
     lock();

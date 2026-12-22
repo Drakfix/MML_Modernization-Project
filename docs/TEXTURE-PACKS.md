@@ -4,7 +4,8 @@ The Modern renderer can swap any of the game's textures for your own PNGs, at an
 
 ## Making a pack
 
-1. In the start menu, Graphics page, set **Texture dump** to On (or `[textures] dump=1` in
+1. In the start menu, hold Y (controller or keyboard) to open the **Developer** page and set
+   **Texture dump** to On (or `[textures] dump=1` in
    `mml.ini`) and play through the areas you want to cover. Every texture the game uses
    is written once to `Modernization\textures\dump\<hash>.png`.
 2. Each dump is a whole 256x256 texture page with its palette already applied, so the

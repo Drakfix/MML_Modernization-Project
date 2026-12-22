@@ -29,3 +29,5 @@ float volume_peak(const void *pcm, uint32_t bytes, int bits);
 /* our DirectSound (the runner): the sound in this buffer object may be started again while it plays, the earlier
    start playing on (music_keep.c, [general] louder_explosions) */
 void dsound_overlap(uint32_t buf);
+/* a voice line from a sound pack plays on past the end of the one it replaces */
+int dsound_voice_overrun(void);

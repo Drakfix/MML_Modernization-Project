@@ -578,10 +578,11 @@ list. To return to it from the game, hold Back (or F2) on the title screen.
 |------|----------|
 | Game | Version to play, game import, English subtitles, voice language, localization names, music, effects and voice volume, continuous music, start menu at launch, intro video, title screen hints, room transitions, all difficulties, cheat menu, updates |
 | Display | Graphics API, display mode, render resolution, aspect ratio, frame rate, FPS counter, V-Sync, executable |
-| Graphics | Anti-aliasing, texture filtering, upscaling filter, shader preset and input resolution, fog distance, draw distance, level of detail, texture replacement and dump, animation blending, HUD size |
+| Graphics | Anti-aliasing, texture filtering, upscaling filter, shader preset and input resolution, fog distance, draw distance, level of detail, texture replacement, animation blending, HUD size |
 | Controls | Control scheme, modern controls on launch, input API, confirm button (Rockman DASH), button prompts, touch controls and opacity, camera sensitivity and inversion, stick dead zone, light stick tilt, dodge roll speed, Jet Skates speed, mouse sensitivity |
 | Combat | Combat style, camera position, fade up close, aim button, lock-on camera, shots aim, aim sensitivity, aim assist, shot homing, move while shooting, backpedal, crosshair, reticle colour |
 | Buttons | Controller and keyboard remapping |
+| Developer (hold Y) | Sound packs, sound and texture dump, music loop points, testing aids, log options |
 
 Settings that don't apply to a platform are hidden on it.
 
@@ -609,6 +610,8 @@ fallback.
 - **ReShade** (Windows, Direct3D 11, Original executable): install ReShade for `MEGAMAN.EXE`
   with the DirectX 10/11/12 API. Depth-based effects work with anti-aliasing off. The installer
   leaves an existing ReShade in place.
+- **Sound packs:** your own effects, voice lines, cutscene audio and music, see
+  [docs/SOUND-PACKS.md](docs/SOUND-PACKS.md). Recompiled engine only.
 - **Texture packs:** see [docs/TEXTURE-PACKS.md](docs/TEXTURE-PACKS.md). On Android and Linux,
   packs go into the app's `Modernization\textures` folder (they are copied with the import when
   they are in the game folder).
