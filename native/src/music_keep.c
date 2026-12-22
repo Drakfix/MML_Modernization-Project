@@ -22,6 +22,7 @@
 #include "log.h"
 #include "music_keep.h"
 #include "recomp.h"
+#include "volume.h"
 
 #define G_FN_PLAY_MUSIC     GA(0x4D89E4u)   /* EAX = ID (bit 31: music), EDX = flags */
 #define G_FN_PLAY_AT        GA(0x4D8BC3u)   /* EAX = sound ID, EDX = -> {x, z} of the source: a sound placed in the world */
@@ -42,7 +43,7 @@
 #define G_NEXT_STAGE        0x77EA5Eu
 #define G_NEXT_ROOM         0x77EA5Fu
 
-static int g_log, g_keep, g_fix_text_music;
+static int g_log, g_keep, g_fix_text_music, g_loud;
 static uint32_t g_no_entry;   /* a sound entry with nothing in it: stopping it does nothing */
 static uint32_t g_no_sound;   /* a sound-bank ID of no bank: FUN_004D89E4 then does nothing */
 static int g_crossing;        /* the stage being loaded has the music that is playing */
@@ -136,6 +137,121 @@ static void on_sound_stop(regs_t *r)
     r->eax = g_no_entry;
 }
 
+/* [general] louder_explosions: the explosions (the sounds of channel 23) are as loud as the other effects and
+ * overlap. The PC release's sound bank has the PlayStation's tone volumes in its samples (the boss's
+ * explosion, 0x91, is a 3000-sample blip 20 dB below full scale), and the game lets one sound of a channel
+ * play at a time: each explosion cuts the one before. */
+#define LOUD_CHANNEL 23u
+#define LOUD_PEAK    0.75f   /* the loudest effects peak at 0.6 to 0.8 */
+#define LOUD_MAX     8.0f
+
+/* a sound part (a RIFF WAVE in the game's memory), scaled up to the peak the loud effects have */
+static void louden_part(uint32_t part)
+{
+    uint8_t *w;
+    uint32_t end, p, bits = 0, n = 0, i;
+    uint8_t *pcm = NULL;
+    float gain, top = 0.0f;
+    if (!part)
+        return;
+    w = (uint8_t *)GUEST(part);
+    if (memcmp(w, "RIFF", 4) != 0 || memcmp(w + 8, "WAVE", 4) != 0)
+        return;
+    memcpy(&end, w + 4, 4);
+    if (end > 0x400000u)
+        return;
+    end += 8;
+    for (p = 12; p + 8 <= end;) {
+        uint32_t sz;
+        memcpy(&sz, w + p + 4, 4);
+        if (!memcmp(w + p, "fmt ", 4) && p + 8 + 16 <= end) {
+            uint16_t b;
+            memcpy(&b, w + p + 8 + 14, 2);
+            bits = b;
+        } else if (!memcmp(w + p, "data", 4)) {
+            pcm = w + p + 8;
+            n = sz;
+            if (p + 8 + n > end)
+                n = end - p - 8;
+            break;
+        }
+        p += 8 + sz + (sz & 1u);
+    }
+    if (!pcm || !n || (bits != 8 && bits != 16))
+        return;
+    if (bits == 8) {
+        for (i = 0; i < n; i++) {
+            float v = pcm[i] < 128 ? 128.0f - (float)pcm[i] : (float)pcm[i] - 128.0f;
+            if (v > top)
+                top = v;
+        }
+        top /= 128.0f;
+    } else {
+        const int16_t *s = (const int16_t *)pcm;
+        for (i = 0; i < n / 2; i++) {
+            float v = s[i] < 0 ? -(float)s[i] : (float)s[i];
+            if (v > top)
+                top = v;
+        }
+        top /= 32768.0f;
+    }
+    if (top <= 0.0f)
+        return;
+    gain = LOUD_PEAK / top;
+    if (gain < 1.05f)   /* (already loud: or done before) */
+        return;
+    if (gain > LOUD_MAX)
+        gain = LOUD_MAX;
+    if (bits == 8) {
+        for (i = 0; i < n; i++) {
+            float v = ((float)pcm[i] - 128.0f) * gain + 128.0f;
+            pcm[i] = (uint8_t)(v < 0.0f ? 0.0f : v > 255.0f ? 255.0f : v + 0.5f);
+        }
+    } else {
+        int16_t *s = (int16_t *)pcm;
+        for (i = 0; i < n / 2; i++) {
+            float v = (float)s[i] * gain;
+            s[i] = (int16_t)(v < -32768.0f ? -32768.0f : v > 32767.0f ? 32767.0f : v);
+        }
+    }
+    if (g_log)
+        log_printf("sound: an explosion sample made %.1fx louder (peak %.2f)", gain, top);
+}
+
+/* Before the game plays a sound (FUN_004D89E4, FUN_004D8BC3): an explosion gets louder samples while its
+ * bank entry has no buffer yet (the game copies the samples into the buffer when it makes it), is not cut
+ * by what its channel holds (the game stops the holder first: there is none), and its buffers may be started
+ * again while they play (our mixer lets the earlier start play on: dsound_overlap). */
+static void loud_sound(uint32_t id)
+{
+    uint32_t entry = 0;
+    const uint8_t *info;
+    int b;
+    if (!g_loud || id < 0x80u || id >= 0x280u)
+        return;
+    info = (const uint8_t *)GUEST(G_SOUND_INFO + (id - 0x80u) * 4u);
+    if (info[3] != LOUD_CHANNEL)
+        return;
+    for (b = 0; b < 5; b++)
+        if (GVAR(uint32_t, 0x562204u + 0x808u * (uint32_t)b) == info[0]) {
+            entry = 0x56220Cu + 0x10u * info[1] + 0x808u * (uint32_t)b;
+            break;
+        }
+    if (!entry)
+        return;
+    if (!GVAR(uint32_t, entry + 8))
+        louden_part(GVAR(uint32_t, entry));
+    if (!GVAR(uint32_t, entry + 12))
+        louden_part(GVAR(uint32_t, entry + 4));
+#ifdef MML_RUNNER
+    if (GVAR(uint32_t, entry + 8))
+        dsound_overlap(GVAR(uint32_t, entry + 8));
+    if (GVAR(uint32_t, entry + 12))
+        dsound_overlap(GVAR(uint32_t, entry + 12));
+#endif
+    GVAR(uint32_t, G_CHANNELS + 0x10u * LOUD_CHANNEL) = 0;
+}
+
 /* Issue #48: the elevator's sound dropped out. The game places a sound in the world (FUN_004D8BC3) by
  * stopping whatever holds the sound's channel, taking the channel and, from 3000 units away, setting
  * the volume to nothing. Three far-off sources do so every frame, so the one that shares the elevator's
@@ -147,6 +263,7 @@ static void on_play_at(regs_t *r)
     const uint8_t *info;
     int b;
     int32_t dx, dz;
+    loud_sound(id);
     if (id < 0x80u || id >= 0x280u || !src)
         return;
     info = (const uint8_t *)GUEST(G_SOUND_INFO + (id - 0x80u) * 4u);
@@ -184,8 +301,10 @@ static void on_play_music(regs_t *r)
         if (g_log)
             log_printf("bgm: message script asks for track %u, %s", id & 0xFFFFu, track_name(id));
     }
-    if (!(id & 0x80000000u))
+    if (!(id & 0x80000000u)) {
+        loud_sound(id);
         return;
+    }
     if (g_keep && playing(id)) {
         r->eax = g_no_sound;
         if (g_log)
@@ -208,6 +327,7 @@ void music_keep_install(const char *ini)
     g_log = (int)GetPrivateProfileIntA("debug", "bgm_log", 0, ini);
     g_keep = (int)GetPrivateProfileIntA("general", "music_continue", 1, ini);
     g_fix_text_music = (int)GetPrivateProfileIntA("general", "script_music", 1, ini);
+    g_loud = (int)GetPrivateProfileIntA("general", "louder_explosions", 0, ini);
     dummy = guest_alloc(32);
     if (!dummy)
         return;

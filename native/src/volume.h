@@ -25,3 +25,7 @@ int volume_category(uint32_t buf, int channels);
 float volume_gain(int cat, int stream, float peak);
 /* the loudest sample of 8-bit unsigned or 16-bit signed PCM, 0..1 */
 float volume_peak(const void *pcm, uint32_t bytes, int bits);
+
+/* our DirectSound (the runner): the sound in this buffer object may be started again while it plays, the earlier
+   start playing on (music_keep.c, [general] louder_explosions) */
+void dsound_overlap(uint32_t buf);

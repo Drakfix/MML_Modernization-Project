@@ -124,12 +124,16 @@ typedef struct {
     int cat, stream;              /* music / effect / voice (volume.h, from its last Play); refilled */
     float peak, cat_gain;         /* its loudest sample (0 not measured); the setting's gain for it */
     float gain_l, gain_r;
+    int overlap;                  /* a start while it plays leaves the earlier start playing (dsound_overlap) */
     int nnotify;
     uint32_t notify_at[MAX_NOTIFY], notify_ev[MAX_NOTIFY];
 } dsbuf;
 
 #define MAX_BUFFERS 128
 static dsbuf g_buf[MAX_BUFFERS];
+/* the earlier starts of an overlap buffer, playing on to their ends: a copy of the buffer as it was */
+#define MAX_GHOSTS 24
+static dsbuf g_ghost[MAX_GHOSTS];
 static uint32_t g_vt_ds, g_vt_buf, g_vt_notify;   /* guest vtables */
 static uint32_t g_ds_obj;
 static int g_ds_refs;
@@ -329,6 +333,11 @@ static void __cdecl on_audio(void *user, SDL_AudioStream *s, int additional, int
                     g_buf[k].cat_gain = volume_gain(g_buf[k].cat, g_buf[k].stream, g_buf[k].peak);
                     set_gains(&g_buf[k]);
                 }
+            for (k = 0; k < MAX_GHOSTS; k++)
+                if (g_ghost[k].used) {
+                    g_ghost[k].cat_gain = volume_gain(g_ghost[k].cat, g_ghost[k].stream, g_ghost[k].peak);
+                    set_gains(&g_ghost[k]);
+                }
         }
         if (g_log) {   /* every ~5 s: what is playing */
             static uint32_t since;
@@ -348,6 +357,13 @@ static void __cdecl on_audio(void *user, SDL_AudioStream *s, int additional, int
         for (k = 0; k < MAX_BUFFERS; k++)
             if (g_buf[k].used && g_buf[k].playing && !g_buf[k].primary)
                 mix_buffer(&g_buf[k], mix, frames);
+        for (k = 0; k < MAX_GHOSTS; k++)
+            if (g_ghost[k].used) {
+                if (g_ghost[k].playing)
+                    mix_buffer(&g_ghost[k], mix, frames);
+                if (!g_ghost[k].playing)
+                    g_ghost[k].used = 0;
+            }
         unlock();
         for (k = 0; k < 2 * frames; k++)
             mix[k] = mix[k] > 1.0f ? 1.0f : mix[k] < -1.0f ? -1.0f : mix[k];
@@ -376,7 +392,11 @@ static uint32_t m_ok(const uint32_t *a)
 
 static void buf_free(dsbuf *b)
 {
+    int k;
     lock();
+    for (k = 0; k < MAX_GHOSTS; k++)
+        if (g_ghost[k].used && g_ghost[k].mem == b->mem)
+            g_ghost[k].used = g_ghost[k].playing = 0;
     b->playing = 0;
     b->used = 0;
     unlock();
@@ -536,6 +556,16 @@ static void music_peak(dsbuf *b)
         b->peak = top;
 }
 
+void dsound_overlap(uint32_t obj)
+{
+    uint32_t i = obj ? get32(obj + 4) : MAX_BUFFERS;
+    if (i < MAX_BUFFERS && g_buf[i].used && !g_buf[i].overlap) {
+        lock();
+        g_buf[i].overlap = 1;
+        unlock();
+    }
+}
+
 /* Play(this, reserved, priority, flags) */
 static uint32_t b_play(const uint32_t *a)
 {
@@ -580,6 +610,18 @@ static uint32_t b_set_current_position(const uint32_t *a)
     if (!b || b->primary || (b->size && a[1] >= b->size))
         return DSERR_INVALIDPARAM;
     lock();
+    if (b->overlap && b->playing && !b->looping && !b->tail && b->pos) {   /* start again: the earlier one plays on */
+        int k;
+        for (k = 0; k < MAX_GHOSTS; k++)
+            if (!g_ghost[k].used) {
+                g_ghost[k] = *b;
+                g_ghost[k].overlap = 0;
+                g_ghost[k].nnotify = 0;
+                g_ghost[k].used = 1;
+                DLOG("dsound: %d started again, the earlier start plays on (ghost %d)", (int)(b - g_buf), k);
+                break;
+            }
+    }
     b->pos = (uint64_t)(a[1] / (uint32_t)b->align) << 32;
     unlock();
     DLOG("dsound: position %d = %u", (int)(b - g_buf), a[1]);

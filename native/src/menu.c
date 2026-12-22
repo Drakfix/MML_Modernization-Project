@@ -247,6 +247,8 @@ static const choice CH_NAMES[] = { { "US", "general.names=us" }, { "Japanese", "
 static const choice CH_STARTMENU[] = { { "Show", "general.start_menu=1" }, { "Skip", "general.start_menu=0" } };
 /* [general] music_continue: an area with the same track keeps it playing (music_keep.c) */
 static const choice CH_MUSICCONT[] = { { "On", "general.music_continue=1" }, { "Off", "general.music_continue=0" } };
+/* [general] louder_explosions: explosions as loud as the other effects, and overlapping (music_keep.c) */
+static const choice CH_EXPLOSIONS[] = { { "Original", "general.louder_explosions=0" }, { "Louder", "general.louder_explosions=1" } };
 static const choice CH_HINTS[] = { { "On", "general.title_hints=1" }, { "Off", "general.title_hints=0" } };
 static const choice CH_CONTROLS[] = { { "Modern", "controls.mode=modern" }, { "Original (1997)", "controls.mode=vanilla" } };
 static const choice CH_ORBIT[] = { { "Off", "controls.orbit_start=0" }, { "On", "controls.orbit_start=1" } };
@@ -324,6 +326,10 @@ static const item g_start_items[] = {
     { PAGE_FILES, IT_CHOICE, "Continuous music", "On: going into an area with the same music, such as a shop, keeps "
       "the track playing. Off: every new area starts its track from the beginning, as in the original.",
       CH_MUSICCONT, NCH(CH_MUSICCONT) },
+    { PAGE_FILES, IT_CHOICE, "Explosions", "Original: the PC release's explosion sounds, which are very quiet "
+      "(the Tron Bonne fight's are 20 dB below the other effects) and cut each other off. Louder: they are as loud "
+      "as the other effects and several play at once. Applies the next time the game starts.",
+      CH_EXPLOSIONS, NCH(CH_EXPLOSIONS) },
     { PAGE_FILES, IT_SECTION, "Launch" },
     { PAGE_FILES, IT_CHOICE, "Start menu at launch", "Show opens this menu every time. Skip starts the game straight "
       "away with the saved settings. To come back here, hold " PT_BACK " (controller) or F2 (keyboard) on the game's "
