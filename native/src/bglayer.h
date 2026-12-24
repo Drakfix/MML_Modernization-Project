@@ -9,3 +9,4 @@ void bglayer_frame_dropped(void);   /* the step built since the last frame end w
  * earlier relative to that (px, py). Returns 0 if the packet isn't a layer
  * tile, 1 with offsets only, 2 with the previous position too. */
 int bglayer_offsets(const void *pkt, float *ox, float *oy, float *px, float *py);
+int bglayer_owns(const void *pkt);   /* a tile packet of a layer in the frame being drawn */

@@ -150,6 +150,18 @@ static double wrap(double d, double period)
     return d;
 }
 
+int bglayer_owns(const void *pkt)
+{
+    const uint8_t *q = (const uint8_t *)pkt;
+    int i;
+    if (g_draw < 0 || !q)
+        return 0;
+    for (i = 0; i < g_n[g_draw]; i++)
+        if (q >= g_recs[g_draw][i].first && q <= g_recs[g_draw][i].last)
+            return 1;
+    return 0;
+}
+
 int bglayer_offsets(const void *pkt, float *ox, float *oy, float *px, float *py)
 {
     const layer_rec *e = NULL;

@@ -110,6 +110,25 @@ https://github.com/user-attachments/assets/22fb5782-7eae-485a-ae4f-bc2d960174fd
   <img src="art/readme/screens/widescreen-fill.jpg" alt="The same spot with Fill screen at 16:9" width="56%">
 </p>
 
+**Cutscene sets rebuilt for widescreen.** The cutscenes were framed for 4:3, so at 16:9 some
+sets stop before the edge of the picture. The project continues them with the game's own
+textures. Each pair shows widescreen without the reconstruction (left) and with it (right).
+
+<p>
+  <img src="art/readme/screens/cutscene-dining-before.jpg" alt="A dining room with black gaps where the side walls should be" width="49%">
+  <img src="art/readme/screens/cutscene-dining-after.jpg" alt="The same dining room with green paneled side walls" width="49%">
+</p>
+
+<p>
+  <img src="art/readme/screens/cutscene-corridor-before.jpg" alt="A ship corridor with black wedges at both sides" width="49%">
+  <img src="art/readme/screens/cutscene-corridor-after.jpg" alt="The same corridor with the walls and pipes continued to the edges" width="49%">
+</p>
+
+<p>
+  <img src="art/readme/screens/cutscene-clouds-before.jpg" alt="An airship over the sea, with the cloud layer cut into hard vertical strips" width="49%">
+  <img src="art/readme/screens/cutscene-clouds-after.jpg" alt="The same shot with the clouds covering the full width" width="49%">
+</p>
+
 **Fog.** The original fog (left) and fog turned off (right), with the terrain drawn twice as far
 as in the original.
 
@@ -143,7 +162,8 @@ https://github.com/user-attachments/assets/fb09b2bd-8df2-4b71-be05-b0ba29e5be6a
 ### Graphics
 
 - **True widescreen.** The 3D view gets the extra width, HUD elements sit at the screen's edges
-  at correct proportions, and 4:3 backgrounds are stretched to fit. Aspect ratio choices:
+  at correct proportions, and 4:3 backgrounds are stretched to fit. Cutscene sets that were only
+  built for the 4:3 view are extended to the edges (scenes found so far). Aspect ratio choices:
   - **Fill screen** (default, experimental): as wide as your display, including 16:10,
     ultrawide monitors and phones. Screens wider than 16:9 have not been tested much yet.
   - **16:9:** a 16:9 picture on any screen, with bars on wider or narrower displays.

@@ -13,6 +13,7 @@
  * used for rendering. */
 #define COBJMACROS
 #define CINTERFACE
+#include <math.h>
 #include <windows.h>
 #include <initguid.h>
 #include <ddraw.h>
@@ -911,12 +912,28 @@ static uint32_t bg_color(viewport *v)
     return 0;
 }
 
+/* Rooms built only as wide as the 4:3 camera sees: what shows beside them in widescreen is the
+   black clear, so these clear to the colour of the missing wall instead */
+static uint32_t room_fill(uint32_t color)
+{
+    static const struct { uint8_t stage, room; uint32_t color; } rooms[] = {
+        { 7, 3, 0x628A6A },   /* the Bonnes' dining room */
+    };
+    int i;
+    if (color || display_native_width() <= 640)
+        return color;
+    for (i = 0; i < (int)(sizeof rooms / sizeof rooms[0]); i++)
+        if (GVAR(uint8_t, 0x77E7D4u) == rooms[i].stage && GVAR(uint8_t, 0x77E7D5u) == rooms[i].room)
+            return rooms[i].color;
+    return color;
+}
+
 static HRESULT WINAPI vp_clear(void **i, DWORD n, LPD3DRECT rects, DWORD flags)
 {
     viewport *v = FROM(viewport, vt, i);
     (void)n; (void)rects;
     deferred_end();
-    rec_clear(NULL, (flags & D3DCLEAR_TARGET) != 0, bg_color(v), (flags & D3DCLEAR_ZBUFFER) != 0, 1.0f);
+    rec_clear(NULL, (flags & D3DCLEAR_TARGET) != 0, room_fill(bg_color(v)), (flags & D3DCLEAR_ZBUFFER) != 0, 1.0f);
     return D3D_OK;
 }
 
@@ -1739,6 +1756,349 @@ static void emit(const device *d, const gfx_state *s, int ground, int pt, const 
     rec_draw(pt, v, prev, n);
 }
 
+/* The Bonnes' dining room (stage 7 room 3) has a back wall, floor and ceiling but no side walls:
+   the 4:3 camera never saw past them. In widescreen they are added here from the back wall's own
+   riveted panel.
+
+   Everything comes from the back wall itself: with the first of its top panels drawn in a frame,
+   that quad's screen position and depth give where the room is in front of the camera (the room is
+   not placed the same way in every shot), and its texture is the one the walls use. The panels in
+   the middle of the wall are in view in every shot of the room. The clear colour (room_fill) stays
+   behind for whatever this leaves. */
+#define DINE_X      2050.0f   /* the side walls' x, from the room's centre line */
+#define DINE_TOP   (-378.0f)  /* ceiling y, also the top panels' upper edge */
+#define DINE_PANEL_H 244.0f   /* the top panels' height */
+#define DINE_SEAM    268.0f   /* the back wall's horizontal seam */
+#define DINE_FLOOR   795.0f
+#define DINE_LEN    1024.0f   /* a panel's width, along the side wall */
+#define DINE_COLS       3
+#define DINE_NEAR    300.0f   /* the walls stop this far in front of the camera */
+#define DINE_COS  0.982421875f   /* the room camera's pitch */
+#define DINE_SIN  0.18603515625f
+
+/* A top panel of the back wall? Gives the camera-space y and z of its upper edge. */
+static int dine_panel(const gfx_vertex *v, float *top_y, float *top_z)
+{
+    float ofx = (float)GVAR(int32_t, G_GTE_OFX_ADDR), ofy = (float)GVAR(int32_t, G_GTE_OFY_ADDR);
+    float hx = mml_h_x(), hy = GVAR(float, G_GTE_H_FLOAT), shift = display_world_shift();
+    float x0 = 1e30f, x1 = -1e30f, ty = 0, tz = 0, by = 0, bz = 0;
+    int k, top = 0, bottom = 0;
+    for (k = 0; k < 4; k++) {
+        float u = v[k].u * 256.0f, t = v[k].v * 256.0f, cz, cx, cy;
+        if ((fabsf(u - 65.0f) > 0.6f && fabsf(u - 127.0f) > 0.6f) || v[k].rhw <= 0.0f)
+            return 0;
+        cz = 10000.0f / v[k].rhw;
+        cx = ((v[k].x - shift) * 0.5f - ofx) * cz / hx;
+        cy = (v[k].y * 0.5f - ofy) * cz / hy;
+        if (cx < x0) x0 = cx;
+        if (cx > x1) x1 = cx;
+        if (fabsf(t - 1.0f) < 0.6f) {
+            ty += cy, tz += cz, top++;
+        } else if (fabsf(t - 23.0f) < 0.6f) {
+            by += cy, bz += cz, bottom++;
+        } else {
+            return 0;
+        }
+    }
+    if (top != 2 || bottom != 2 || fabsf(x1 - x0 - DINE_LEN) > 40.0f ||
+        fabsf((by - ty) * 0.5f - DINE_COS * DINE_PANEL_H) > 15.0f ||
+        fabsf((bz - tz) * 0.5f - DINE_SIN * DINE_PANEL_H) > 15.0f)
+        return 0;
+    *top_y = ty * 0.5f;
+    *top_z = tz * 0.5f;
+    return 1;
+}
+
+static void dining_walls(const device *d, const gfx_state *s, const gfx_vertex *v, DWORD n)
+{
+    static unsigned done_frame;
+    static gfx_vertex last[2 * DINE_COLS * 2][4];
+    float top_y, top_z, ox, oy, hx, hy, shift;
+    gfx_state sw;
+    int side, col, row, q = 0, moving;
+    if (g_cur_bucket != 4 || n != 4 || !d->tex || done_frame == g_frame_no || display_native_width() <= 640 ||
+        GVAR(uint8_t, 0x77E7D4u) != 7 || GVAR(uint8_t, 0x77E7D5u) != 3 || !dine_panel(v, &top_y, &top_z))
+        return;
+    moving = done_frame + 1 == g_frame_no;   /* drawn last frame too: blend from there */
+    done_frame = g_frame_no;
+    ox = (float)GVAR(int32_t, G_GTE_OFX_ADDR);
+    oy = (float)GVAR(int32_t, G_GTE_OFY_ADDR);
+    hx = mml_h_x();
+    hy = GVAR(float, G_GTE_H_FLOAT);
+    shift = display_world_shift();
+    sw = *s;
+    sw.z_enable = 1;
+    sw.z_write = 1;
+    sw.z_func = D3DCMP_LESSEQUAL;
+    for (side = -1; side <= 1; side += 2)
+        for (col = 0; col < DINE_COLS; col++)
+            for (row = 0; row < 2; row++, q++) {
+                static rec_prev prevs[4];
+                gfx_vertex quad[4];
+                int c, ok = 1, blend = moving;
+                for (c = 0; c < 4; c++) {
+                    int near_edge = !(c & 1), low = c >> 1;
+                    float wy = row ? (low ? DINE_FLOOR : DINE_SEAM) : (low ? DINE_SEAM : DINE_TOP);
+                    float dy = wy - DINE_TOP;
+                    float along = DINE_LEN * (float)(col + near_edge);   /* from the back wall forward */
+                    float room = (top_z + DINE_SIN * dy - DINE_NEAR) / DINE_COS;
+                    float u, cy, cz;
+                    if (along > room)
+                        along = room;   /* cut short of the camera, texture with it */
+                    if (along < DINE_LEN * (float)col)
+                        ok = 0;
+                    u = 127.0f - 62.0f * (along / DINE_LEN - (float)col);
+                    cy = top_y + DINE_COS * dy + DINE_SIN * along;
+                    cz = top_z + DINE_SIN * dy - DINE_COS * along;
+                    quad[c].x = 2.0f * (ox + hx * (float)side * DINE_X / cz) + shift;
+                    quad[c].y = 2.0f * (oy + hy * cy / cz);
+                    quad[c].z = cz / 100000.0f;   /* the world's vertex depth (rhw = 0.1 / z) */
+                    quad[c].rhw = 10000.0f / cz;
+                    quad[c].diffuse = 0xFFCCCCCC;   /* a side wall: a little darker */
+                    quad[c].specular = v[0].specular;
+                    quad[c].u = u / 256.0f;
+                    quad[c].v = (low ? 62.0f : 1.0f) / 256.0f;
+                }
+                if (!ok)
+                    continue;
+                for (c = 0; c < 4; c++) {
+                    prevs[c].valid = REC_SCREEN;
+                    prevs[c].x = last[q][c].x;
+                    prevs[c].y = last[q][c].y;
+                    prevs[c].z = last[q][c].z;
+                    if (fabsf(last[q][c].x - quad[c].x) > 100.0f || fabsf(last[q][c].y - quad[c].y) > 100.0f)
+                        blend = 0;   /* a camera cut */
+                }
+                memcpy(last[q], quad, sizeof quad);
+                emit(d, &sw, 0, GFX_TRISTRIP, quad, blend && rec_enabled() ? prevs : NULL, 4);
+            }
+}
+
+/* Other rooms of the opening that end where the 4:3 picture did: the Bonnes' corridor (stage 7
+   room 2: its left wall, a corner on the right, the pipe under the ceiling) and the bridge
+   (room 4: the button panels on the right, where the sky showed through), and the Flutter's engine
+   room after the first Reaverbot (stage 2 room 1). Each piece listed here is
+   repeated past one of its edges, mirrored so the texture joins, in the same plane.
+
+   A piece is known by its four texture coordinates and the lengths of two of its edges, which stay
+   the same however the camera stands. */
+static const struct piece {
+    uint8_t stage, room;
+    uint8_t uv[4][2];
+    uint16_t len01, len02;   /* world units, vertex 0 to 1 and 0 to 2 */
+    uint8_t edge[2];         /* the two vertices of the edge it is repeated past */
+    uint8_t pct;             /* how much of it is repeated, percent; 0: all of it */
+} k_pieces[] = {
+    /* the corridor's left wall, past its left edge */
+    { 7, 2, { { 196, 147 }, { 250, 147 }, { 196, 165 }, { 250, 165 } }, 1563, 488, { 0, 2 } },
+    { 7, 2, { { 60, 1 }, { 60, 59 }, { 2, 1 }, { 2, 59 } }, 1172, 1563, { 2, 3 } },
+    /* its right wall, the bottom corner */
+    { 7, 2, { { 65, 1 }, { 125, 1 }, { 65, 58 }, { 125, 58 } }, 1563, 879, { 1, 3 } },
+    /* and the panel above it, in view at the start of the shot */
+    { 7, 2, { { 125, 1 }, { 125, 58 }, { 65, 1 }, { 65, 58 } }, 1074, 1563, { 0, 1 } },
+    /* the ceiling grille above the upper pipe */
+    { 7, 2, { { 156, 123 }, { 156, 64 }, { 187, 123 }, { 187, 64 } }, 1563, 528, { 1, 3 } },
+    /* the pipe's two visible sides, on past its end */
+    { 7, 2, { { 254, 202 }, { 196, 202 }, { 253, 194 }, { 197, 194 } }, 1563, 176, { 1, 3 } },
+    { 7, 2, { { 253, 212 }, { 197, 212 }, { 254, 204 }, { 196, 204 } }, 1563, 176, { 1, 3 } },
+    /* the lower pipe rack, on past its near end */
+    { 7, 2, { { 135, 19 }, { 135, 1 }, { 184, 19 }, { 184, 1 } }, 342, 1563, { 2, 3 } },
+    { 7, 2, { { 254, 196 }, { 194, 196 }, { 254, 194 }, { 194, 194 } }, 1563, 69, { 0, 2 } },
+    { 7, 2, { { 254, 198 }, { 254, 209 }, { 193, 198 }, { 194, 209 } }, 146, 1563, { 0, 1 } },
+    { 7, 2, { { 254, 196 }, { 193, 196 }, { 253, 193 }, { 194, 193 } }, 1563, 109, { 0, 2 } },
+    /* the bridge's button panels, past their right edge */
+    { 7, 4, { { 195, 126 }, { 195, 66 }, { 253, 126 }, { 253, 66 } }, 959, 977, { 2, 3 } },
+    { 7, 4, { { 194, 120 }, { 194, 106 }, { 252, 120 }, { 252, 106 } }, 244, 977, { 2, 3 } },
+    { 7, 4, { { 194, 141 }, { 194, 122 }, { 252, 141 }, { 252, 122 } }, 342, 977, { 2, 3 } },
+    /* the Flutter's engine room, where the sky showed past the right wall */
+    { 2, 1, { { 44, 244 }, { 28, 244 }, { 51, 244 }, { 78, 244 } }, 1273, 391, { 1, 3 }, 45 },   /* all of it would pass behind the camera */
+    /* the ledge under its side window, past its left end: the game's own next piece comes after the
+       half-transparent glass, whose depth hides it. This one is drawn before the glass, as the ledge is */
+    { 2, 1, { { 93, 146 }, { 88, 158 }, { 83, 146 }, { 82, 158 } }, 569, 1172, { 0, 1 }, 70 },
+};
+
+/* a world vertex's camera-space position, from its screen position and depth (rhw = 10000 / z) */
+static void cam_space(const gfx_vertex *v, float *c)
+{
+    c[2] = 10000.0f / v->rhw;
+    c[0] = ((v->x - display_world_shift()) * 0.5f - (float)GVAR(int32_t, G_GTE_OFX_ADDR)) * c[2] / mml_h_x();
+    c[1] = (v->y * 0.5f - (float)GVAR(int32_t, G_GTE_OFY_ADDR)) * c[2] / GVAR(float, G_GTE_H_FLOAT);
+}
+
+static int near_length(const float *a, const float *b, float want)
+{
+    float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+    return fabsf(sqrtf(dx * dx + dy * dy + dz * dz) - want) < 0.04f * want + 8.0f;
+}
+
+/* past(e, i): as far beyond e as i is short of it */
+#define PAST(e, i) ((e) + t * ((e) - (i)))
+
+static void extend_pieces(const device *d, const gfx_state *s, const gfx_vertex *v, const rec_prev *prev, int n)
+{
+    uint8_t stage = GVAR(uint8_t, 0x77E7D4u), room = GVAR(uint8_t, 0x77E7D5u);
+    float c[4][3];
+    int i, k, have_cam = 0;
+    if (!((stage == 7 && (room == 2 || room == 4)) || (stage == 2 && room == 1)) || g_cur_bucket != 4 || n != 4 || !d->tex ||
+        display_native_width() <= 640)
+        return;
+    for (i = 0; i < (int)(sizeof k_pieces / sizeof k_pieces[0]); i++) {
+        const struct piece *p = &k_pieces[i];
+        static rec_prev qprev[4];
+        gfx_vertex q[4];
+        int step, ok = 1;
+        float t = p->pct ? p->pct * 0.01f : 1.0f;
+        if (p->stage != stage || p->room != room)
+            continue;
+        for (k = 0; k < 4; k++)
+            if (fabsf(v[k].u * 256.0f - p->uv[k][0]) > 0.6f || fabsf(v[k].v * 256.0f - p->uv[k][1]) > 0.6f ||
+                v[k].rhw <= 0.0f)
+                break;
+        if (k < 4)
+            continue;
+        if (!have_cam) {
+            for (k = 0; k < 4; k++)
+                cam_space(&v[k], c[k]);
+            have_cam = 1;
+        }
+        if (!near_length(c[0], c[1], p->len01) || !near_length(c[0], c[2], p->len02))
+            continue;
+        /* from a vertex of the edge to its partner across the quad: 0-1 and 2-3, or 0-2 and 1-3 */
+        step = (p->edge[0] ^ p->edge[1]) == 1 ? 2 : 1;
+        for (k = 0; k < 2; k++) {
+            int e = p->edge[k], in = e ^ step;
+            float x = PAST(c[e][0], c[in][0]), y = PAST(c[e][1], c[in][1]), z = PAST(c[e][2], c[in][2]);
+            if (z < 150.0f) {
+                ok = 0;
+                break;
+            }
+            q[e] = v[e];
+            q[in] = v[in];   /* its texture and light, mirrored */
+            q[in].u = v[e].u + t * (v[in].u - v[e].u);
+            q[in].v = v[e].v + t * (v[in].v - v[e].v);
+            q[in].x = 2.0f * ((float)GVAR(int32_t, G_GTE_OFX_ADDR) + mml_h_x() * x / z) + display_world_shift();
+            q[in].y = 2.0f * ((float)GVAR(int32_t, G_GTE_OFY_ADDR) + GVAR(float, G_GTE_H_FLOAT) * y / z);
+            q[in].z = z / 100000.0f;
+            q[in].rhw = 10000.0f / z;
+            if (!prev)
+                continue;
+            /* the in-between frames: the same repeat of where the piece was */
+            qprev[e] = prev[e];
+            qprev[in] = prev[e];
+            if (prev[e].valid == REC_PERSP && prev[in].valid == REC_PERSP) {
+                qprev[in].cx = PAST(prev[e].cx, prev[in].cx);
+                qprev[in].cy = PAST(prev[e].cy, prev[in].cy);
+                qprev[in].cz = PAST(prev[e].cz, prev[in].cz);
+                qprev[in].px = PAST(prev[e].px, prev[in].px);
+                qprev[in].py = PAST(prev[e].py, prev[in].py);
+                qprev[in].pz = PAST(prev[e].pz, prev[in].pz);
+            } else if (prev[e].valid == REC_SCREEN && prev[in].valid == REC_SCREEN) {
+                qprev[in].x = PAST(prev[e].x, prev[in].x);
+                qprev[in].y = PAST(prev[e].y, prev[in].y);
+                qprev[in].z = PAST(prev[e].z, prev[in].z);
+            } else {
+                qprev[e].valid = qprev[in].valid = REC_STILL;
+            }
+        }
+        if (ok)
+            emit(d, s, 0, GFX_TRISTRIP, q, prev ? qprev : NULL, 4);
+    }
+}
+
+/* The first Reaverbot's death shot (stage 0 room 3) looks up at it from under the floor. The PS1
+   drops polygons seen from behind; the game still hands us these floor pieces, and with a depth
+   buffer they covered the whole picture. A floor or ceiling wound backwards on screen is left out. */
+static int floor_from_below(const gfx_vertex *v, DWORD n)
+{
+    const float *m = (const float *)GUEST(0x564CB4u);   /* camera rotation, world to view, by rows */
+    float a[3], b[3], c[3], e[3], f[3], nv[3], up, len;
+    int i;
+    if (g_cur_bucket != 4 || n < 3 || GVAR(uint8_t, 0x77E7D4u) != 0 || GVAR(uint8_t, 0x77E7D5u) != 3)
+        return 0;
+    if ((v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[1].y - v[0].y) * (v[2].x - v[0].x) >= 0.0f)
+        return 0;   /* seen from the front */
+    if (v[0].rhw <= 0.0f || v[1].rhw <= 0.0f || v[2].rhw <= 0.0f)
+        return 0;
+    cam_space(&v[0], a);
+    cam_space(&v[1], b);
+    cam_space(&v[2], c);
+    for (i = 0; i < 3; i++) {
+        e[i] = b[i] - a[i];
+        f[i] = c[i] - a[i];
+    }
+    nv[0] = e[1] * f[2] - e[2] * f[1];
+    nv[1] = e[2] * f[0] - e[0] * f[2];
+    nv[2] = e[0] * f[1] - e[1] * f[0];
+    len = sqrtf(nv[0] * nv[0] + nv[1] * nv[1] + nv[2] * nv[2]);
+    /* the normal's world height: the rotation's second column */
+    up = m[1] * nv[0] + m[4] * nv[1] + m[7] * nv[2];
+    return len > 0.0f && fabsf(up) > 0.9f * len;
+}
+
+/* The lens flare shot after the first Reaverbot (stage 2 room 0, a camera that doesn't move): the
+   game puts the Flutter into it just past the right edge of the 4:3 picture, so on a wider screen
+   it appeared well inside. Here it starts past the wide edge and eases onto its own path. Only the
+   picture moves, the game's ship is where it always was. Nothing else in that shot is 3D. */
+#define SLIDE_TICKS 150      /* 60 Hz: 2.5 s */
+#define SLIDE_PAST 80.0f     /* added to the world's shift: how far right it starts */
+
+static int flare_slide(const gfx_state *s, const gfx_vertex **v, const rec_prev **prev, DWORD n)
+{
+    static gfx_vertex sv[2048];
+    static rec_prev sp[2048];
+    static unsigned last_frame, ticks, ticks_before;
+    float amount, left, now, before;
+    DWORD k;
+    if (g_cur_bucket != 4 || !s->z_write || !n || n > 2048 || display_native_width() <= 640 ||
+        GVAR(uint8_t, 0x77E7D4u) != 2 || GVAR(uint8_t, 0x77E7D5u) != 0)
+        return 0;
+    /* that shot's camera */
+    if (GVAR(int32_t, 0x56F174u) != 537 || GVAR(int32_t, 0x56F178u) != 272 || GVAR(int32_t, 0x56F17Cu) != 2357 ||
+        fabsf(GVAR(float, 0x564CB4u) - 0.4275f) > 0.002f || fabsf(GVAR(float, 0x564CBCu) - 0.9041f) > 0.002f)
+        return 0;
+    if (g_frame_no != last_frame) {
+        if (g_frame_no - last_frame > 30u) {   /* the ship's first frame in the shot */
+            ticks = ticks_before = 0;
+        } else {
+            ticks_before = ticks;
+            ticks += GVAR(uint8_t, G_FRAME_STEP_ADDR);
+        }
+        last_frame = g_frame_no;
+    }
+    if (ticks_before >= SLIDE_TICKS)
+        return 0;
+    amount = (float)display_world_shift() + SLIDE_PAST;
+    left = ticks < SLIDE_TICKS ? 1.0f - (float)ticks / SLIDE_TICKS : 0.0f;
+    now = amount * left * left;
+    left = 1.0f - (float)ticks_before / SLIDE_TICKS;
+    before = amount * left * left;
+    for (k = 0; k < n; k++) {
+        sv[k] = (*v)[k];
+        sv[k].x += now;
+        if (!rec_enabled())
+            continue;
+        /* the in-between frames: where it was is moved by what it was moved then */
+        sp[k].valid = REC_STILL;
+        if (*prev)
+            sp[k] = (*prev)[k];
+        if (sp[k].valid == REC_PERSP) {
+            sp[k].cx += now * sp[k].cz / sp[k].kx;
+            sp[k].px += before * sp[k].pz / sp[k].kx;
+        } else if (sp[k].valid == REC_SCREEN) {
+            sp[k].x += before;
+        } else {
+            sp[k].valid = REC_SCREEN;
+            sp[k].x = (*v)[k].x + before;
+            sp[k].y = (*v)[k].y;
+            sp[k].z = (*v)[k].z;
+        }
+    }
+    *v = sv;
+    if (rec_enabled())
+        *prev = sp;
+    return 1;
+}
+
 static HRESULT WINAPI dev_draw_prim(void **i, D3DPRIMITIVETYPE pt, DWORD fvf, LPVOID verts, DWORD n, DWORD flags)
 {
     device *d = FROM(device, vt, i);
@@ -1754,7 +2114,10 @@ static HRESULT WINAPI dev_draw_prim(void **i, D3DPRIMITIVETYPE pt, DWORD fvf, LP
         return D3D_OK;
     }
     ensure_gfx(d->dd);
+    if (floor_from_below((const gfx_vertex *)verts, n))
+        return D3D_OK;
     device_state(d, &s);
+    dining_walls(d, &s, (const gfx_vertex *)verts, n);
     if (g_cur_pkt && lockon_owns((const void *)g_cur_pkt) && n <= 8) {
         /* lock-on reticle: drawn as opaque flat shapes so the game's blend mode
          * can't touch it, made see-through here */
@@ -2024,7 +2387,13 @@ static HRESULT WINAPI dev_draw_prim(void **i, D3DPRIMITIVETYPE pt, DWORD fvf, LP
     }
     if (g_probe_armed)
         probe(d, (int)pt, (const gfx_vertex *)verts, n);
+    {
+        const gfx_vertex *sv = (const gfx_vertex *)verts;
+        if (flare_slide(&s, &sv, &prevs, n))
+            verts = (LPVOID)sv;
+    }
     emit(d, &s, ground, (int)pt, (const gfx_vertex *)verts, prevs, (int)n);
+    extend_pieces(d, &s, (const gfx_vertex *)verts, prevs, (int)n);
     return D3D_OK;
 }
 

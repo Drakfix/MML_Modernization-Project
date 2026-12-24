@@ -35,6 +35,7 @@
 #include <string.h>
 
 #include "addr.h"
+#include "bglayer.h"
 #include "ddshim.h"
 #include "display.h"
 #include "hook.h"
@@ -106,7 +107,9 @@ static int place(const uint8_t *v, DWORD stride, DWORD count)
         return g_hud_anchor ? PLACE_TOAST : PLACE_SHIFT;
     if (bucket == BUCKET_WORLD)
         return PLACE_SHIFT;
-    if (bucket >= 6)
+    /* every background layer fills the old screen, the ones drawn over the scene (the second
+       cloud layer of the sky) included: left in the middle, they end short of both edges */
+    if (bucket >= 6 || bglayer_owns((const void *)g_cur_pkt))
         return PLACE_STRETCH;
     for (i = 0; i < count; i++) {
         const float *p = (const float *)(v + i * stride);
