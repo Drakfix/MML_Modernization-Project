@@ -338,8 +338,14 @@ int savepages_write_auto(const void *block, size_t n)
     ok = fwrite(block, 1, n, f) == n;
     ok = fclose(f) == 0 && ok;
     slot_path(to, sizeof to, AUTO, 0);
-    if (ok)
+    if (ok) {
+#ifdef _WIN32
         ok = MoveFileExA(tmp, to, MOVEFILE_REPLACE_EXISTING);   /* (the old one stays until then) */
+#else
+        DeleteFileA(to);   /* (compat_posix.c has Windows' MoveFile, which doesn't replace) */
+        ok = MoveFileA(tmp, to);
+#endif
+    }
     if (!ok)
         DeleteFileA(tmp);
     return ok;
