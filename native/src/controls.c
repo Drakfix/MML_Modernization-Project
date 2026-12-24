@@ -3482,6 +3482,8 @@ float controls_crosshair(void)
     }
     if (!(g_crosshair && cam_active && !cam_suppress && !lock_active && idle < 6 && controls_in_gameplay()))
         return 0;
+    if (!P8(0x171))   /* no buster: the game disarms him in town (he can only kick) */
+        return 0;
     if (sh_aim)   /* shoulder aim: shown the whole time you aim */
         return 1.0f;
     if (g_crosshair == 2 && g_aim_camera)   /* always (shots go where the camera looks) */
