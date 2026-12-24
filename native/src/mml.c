@@ -807,6 +807,7 @@ void mml_gfx_options(const char *ini, const char *game_dir, gfx_options *o)
     o->windowed = GetPrivateProfileIntA("video", "windowed", 0, ini);
     o->exclusive = GetPrivateProfileIntA("video", "exclusive", 0, ini);
     o->render_scale = GetPrivateProfileIntA("video", "render_scale", 0, ini);
+    o->output_lines = GetPrivateProfileIntA("video", "output_lines", 0, ini);
     o->perf_log = GetPrivateProfileIntA("debug", "perf_log", 0, ini);
     o->render_thread = GetPrivateProfileIntA("video", "render_thread", 1, ini);
     GetPrivateProfileStringA("video", "backend", "d3d11", o->backend, sizeof o->backend, ini);   /* gfx_backend.h */
@@ -822,7 +823,7 @@ void mml_gfx_options(const char *ini, const char *game_dir, gfx_options *o)
                 strcpy_s(o->shader, sizeof o->shader, sh);
             else
                 _snprintf_s(o->shader, sizeof o->shader, _TRUNCATE, "%s\\%s", game_dir, sh);
-            if (!o->render_scale)
+            if (!o->render_scale && !o->output_lines)   /* (downscaled: the preset's input is small already) */
                 o->render_scale = GetPrivateProfileIntA("video", "shader_scale", 1, ini);
         }
         strcpy_s(o->game_dir, sizeof o->game_dir, game_dir);

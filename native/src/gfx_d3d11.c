@@ -82,6 +82,8 @@ static struct {
     } tg[2];
     int cur, tg_used[2];
     int scene_w, scene_h;
+    /* output_lines: the steps down from the scene, made on first use */
+    struct { ID3D11RenderTargetView *rtv; ID3D11ShaderResourceView *srv; int w, h; } down[8];
     /* pipeline */
     ID3D11VertexShader *vs, *blit_vs;
     ID3D11PixelShader *ps, *blit_ps, *depth_copy_ps, *show_depth_ps;
@@ -194,6 +196,16 @@ static int make_back(void)
     return g.back_rtv != NULL;
 }
 
+static void release_down(void)
+{
+    int i;
+    for (i = 0; i < 8; i++) {
+        REL(g.down[i].rtv);
+        REL(g.down[i].srv);
+        g.down[i].w = g.down[i].h = 0;
+    }
+}
+
 static void release_scene(void)
 {
     int t;
@@ -208,6 +220,7 @@ static void release_scene(void)
         REL(g.tg[t].eff_rtv);
         REL(g.tg[t].eff);
     }
+    release_down();
 }
 
 /* scene size: the game's aspect, as tall as the window (or N x its mode) */
@@ -885,6 +898,11 @@ static void d3d_set_vsync(int on)
     g.opt.vsync = on;
 }
 
+static void d3d_set_output_lines(int lines)
+{
+    g.opt.output_lines = lines;
+}
+
 static void d3d_set_nearest_upscale(int on)
 {
     g.opt.nearest_upscale = on;
@@ -1246,12 +1264,76 @@ static void frame_dump(int t)
     left--;
 }
 
+static int down_target(int i, int w, int h)
+{
+    D3D11_TEXTURE2D_DESC d;
+    ID3D11Texture2D *tex = NULL;
+    if (g.down[i].w == w && g.down[i].h == h)
+        return 1;
+    REL(g.down[i].rtv);
+    REL(g.down[i].srv);
+    g.down[i].w = g.down[i].h = 0;
+    memset(&d, 0, sizeof d);
+    d.Width = (UINT)w;
+    d.Height = (UINT)h;
+    d.MipLevels = 1;
+    d.ArraySize = 1;
+    d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    d.SampleDesc.Count = 1;
+    d.Usage = D3D11_USAGE_DEFAULT;
+    d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(ID3D11Device_CreateTexture2D(g.dev, &d, NULL, &tex)))
+        return 0;
+    ID3D11Device_CreateRenderTargetView(g.dev, (ID3D11Resource *)tex, NULL, &g.down[i].rtv);
+    ID3D11Device_CreateShaderResourceView(g.dev, (ID3D11Resource *)tex, NULL, &g.down[i].srv);
+    REL(tex);   /* (the views hold it) */
+    if (!g.down[i].rtv || !g.down[i].srv)
+        return 0;
+    g.down[i].w = w;
+    g.down[i].h = h;
+    return 1;
+}
+
+/* [video] output_lines: the picture averaged down to that many lines. Halved step by step, so every
+   source pixel counts (one bilinear jump from 4x would skip most of them and still shimmer). The
+   caller has the blit shaders set up. */
+static ID3D11ShaderResourceView *downscale(ID3D11ShaderResourceView *src)
+{
+    int w = g.scene_w, h = g.scene_h, i;
+    ID3D11ShaderResourceView *none = NULL;
+    D3D11_VIEWPORT vp;
+    if (g.opt.output_lines <= 0)
+        return src;
+    ID3D11DeviceContext_PSSetShader(g.ctx, g.blit_ps, NULL, 0);
+    ID3D11DeviceContext_PSSetSamplers(g.ctx, 0, 1, &g.smp_blit_linear);
+    memset(&vp, 0, sizeof vp);
+    vp.MaxDepth = 1;
+    for (i = 0; i < 8 && h > g.opt.output_lines; i++) {
+        int nh = h / 2 > g.opt.output_lines ? h / 2 : g.opt.output_lines;
+        int nw = (int)(((long long)w * nh + h / 2) / h);
+        if (!down_target(i, nw, nh))
+            break;
+        ID3D11DeviceContext_PSSetShaderResources(g.ctx, 0, 1, &none);
+        ID3D11DeviceContext_OMSetRenderTargets(g.ctx, 1, &g.down[i].rtv, NULL);
+        vp.Width = (float)nw;
+        vp.Height = (float)nh;
+        ID3D11DeviceContext_RSSetViewports(g.ctx, 1, &vp);
+        ID3D11DeviceContext_PSSetShaderResources(g.ctx, 0, 1, &src);
+        ID3D11DeviceContext_Draw(g.ctx, 3, 0);
+        src = g.down[i].srv;
+        w = nw;
+        h = nh;
+    }
+    ID3D11DeviceContext_PSSetShaderResources(g.ctx, 0, 1, &none);
+    return src;
+}
+
 static void d3d_compose_target(int t)
 {
     static const float black[4] = { 0, 0, 0, 1 };
     D3D11_VIEWPORT vp;
     RECT rc;
-    ID3D11ShaderResourceView *none = NULL;
+    ID3D11ShaderResourceView *none = NULL, *picture;
     double sx, sy, s;
     if (!g.ready)
         return;
@@ -1279,6 +1361,12 @@ static void d3d_compose_target(int t)
             make_scene();
         }
     }
+    ID3D11DeviceContext_OMSetBlendState(g.ctx, NULL, NULL, 0xFFFFFFFF);
+    ID3D11DeviceContext_OMSetDepthStencilState(g.ctx, NULL, 0);
+    ID3D11DeviceContext_IASetInputLayout(g.ctx, NULL);
+    ID3D11DeviceContext_IASetPrimitiveTopology(g.ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ID3D11DeviceContext_VSSetShader(g.ctx, g.blit_vs, NULL, 0);
+    picture = downscale(g.tg[t].scene_srv);
     ID3D11DeviceContext_OMSetRenderTargets(g.ctx, 1, &g.back_rtv, NULL);
     ID3D11DeviceContext_ClearRenderTargetView(g.ctx, g.back_rtv, black);
     /* keep the game's aspect (pillar/letterbox) unless told to stretch */
@@ -1292,21 +1380,16 @@ static void d3d_compose_target(int t)
     vp.MinDepth = 0;
     vp.MaxDepth = 1;
     ID3D11DeviceContext_RSSetViewports(g.ctx, 1, &vp);
-    ID3D11DeviceContext_OMSetBlendState(g.ctx, NULL, NULL, 0xFFFFFFFF);
-    ID3D11DeviceContext_OMSetDepthStencilState(g.ctx, NULL, 0);
-    ID3D11DeviceContext_IASetInputLayout(g.ctx, NULL);
-    ID3D11DeviceContext_IASetPrimitiveTopology(g.ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    ID3D11DeviceContext_VSSetShader(g.ctx, g.blit_vs, NULL, 0);
     if (g.opt.show_depth && g.tg[t].eff_srv) {
         ID3D11DeviceContext_PSSetShader(g.ctx, g.show_depth_ps, NULL, 0);
         ID3D11DeviceContext_PSSetShaderResources(g.ctx, 0, 1, &g.tg[t].eff_srv);
     } else {
         ID3D11DeviceContext_PSSetShader(g.ctx, g.blit_ps, NULL, 0);
-        ID3D11DeviceContext_PSSetShaderResources(g.ctx, 0, 1, &g.tg[t].scene_srv);
+        ID3D11DeviceContext_PSSetShaderResources(g.ctx, 0, 1, &picture);
     }
     ID3D11DeviceContext_PSSetSamplers(g.ctx, 0, 1, g.opt.nearest_upscale ? &g.smp_blit_point : &g.smp_blit_linear);
     if (g.opt.show_depth || !rshader_active() ||
-        !rshader_frame(g.ctx, g.tg[t].scene_srv, g.back_rtv, vp.TopLeftX, vp.TopLeftY, (unsigned)vp.Width,
+        !rshader_frame(g.ctx, picture, g.back_rtv, vp.TopLeftX, vp.TopLeftY, (unsigned)vp.Width,
                        (unsigned)vp.Height))
         ID3D11DeviceContext_Draw(g.ctx, 3, 0);   /* plain upscale (or the shader failed this frame) */
     ID3D11DeviceContext_PSSetShaderResources(g.ctx, 0, 1, &none);
@@ -1328,7 +1411,8 @@ const gfx_backend gfx_backend_d3d11 = {
     d3d_set_texture, d3d_set_state, d3d_draw, d3d_clear,
     d3d_present, d3d_use_target, d3d_present_target, d3d_compose_target,
     d3d_flip_at, d3d_wait_flip, d3d_get_options,
-    d3d_set_vsync, d3d_set_nearest_upscale, d3d_set_anisotropy, d3d_set_scene, d3d_set_shader,
+    d3d_set_vsync, d3d_set_nearest_upscale, d3d_set_output_lines,
+    d3d_set_anisotropy, d3d_set_scene, d3d_set_shader,
     d3d_finish_depth,
     0,
 };

@@ -78,7 +78,7 @@ static const uint32_t spv_ui_frag[] =
     X(vkCreateSemaphore) X(vkDestroySemaphore) X(vkCmdBeginRenderPass) X(vkCmdEndRenderPass)                    \
     X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) X(vkCmdBindVertexBuffers) X(vkCmdPushConstants)             \
     X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdDraw) X(vkCmdClearAttachments) X(vkCmdPipelineBarrier)        \
-    X(vkCmdCopyBufferToImage) X(vkCmdResolveImage) X(vkCreateQueryPool) X(vkDestroyQueryPool)                  \
+    X(vkCmdCopyBufferToImage) X(vkCmdResolveImage) X(vkCmdBlitImage) X(vkCreateQueryPool) X(vkDestroyQueryPool)                  \
     X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp) X(vkGetQueryPoolResults)
 
 #define VK_DECL(name) static PFN_##name name;
@@ -185,6 +185,8 @@ static struct {
     target tg[2];
     int cur, tg_used[2];
     int scene_w, scene_h;
+    /* output_lines: the steps down from the scene, made on first use */
+    struct { VkImage img; VkDeviceMemory mem; VkImageView view; VkDescriptorSet set; int w, h; } down[8];
     VkCommandPool pool;
     frame fr[FRAMES];
     int fi;                            /* the frame being recorded */
@@ -682,6 +684,79 @@ static void release_target(target *t)
     memset(t, 0, sizeof *t);
 }
 
+static void release_down(int i)
+{
+    dead_add(DEAD_SET, (uint64_t)v.down[i].set);
+    dead_add(DEAD_VIEW, (uint64_t)v.down[i].view);
+    dead_add(DEAD_IMAGE, (uint64_t)v.down[i].img);
+    dead_add(DEAD_MEMORY, (uint64_t)v.down[i].mem);
+    memset(&v.down[i], 0, sizeof v.down[i]);
+}
+
+static int down_target(int i, int w, int h)
+{
+    if (v.down[i].w == w && v.down[i].h == h)
+        return 1;
+    release_down(i);
+    if (!image_make(w, h, VK_FORMAT_R8G8B8A8_UNORM,
+                    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                    VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT, &v.down[i].img, &v.down[i].mem,
+                    &v.down[i].view) ||
+        !(v.down[i].set = image_set(v.down[i].view))) {
+        release_down(i);
+        return 0;
+    }
+    v.down[i].w = w;
+    v.down[i].h = h;
+    return 1;
+}
+
+static void down_barrier(VkImage img, VkImageLayout from, VkImageLayout to)
+{
+    barrier(img, VK_IMAGE_ASPECT_COLOR_BIT, from, to, VK_ACCESS_MEMORY_WRITE_BIT,
+            VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+}
+
+/* [video] output_lines: the picture averaged down to that many lines, halved step by step so every
+   source pixel counts. src is in SHADER_READ_ONLY, and so is what's returned; -1 = src itself. */
+static int downscale(VkCommandBuffer c, VkImage src)
+{
+    int w = v.scene_w, h = v.scene_h, i, last = -1;
+    VkImage from = src;
+    if (v.opt.output_lines <= 0 || h <= v.opt.output_lines)
+        return -1;
+    down_barrier(from, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    for (i = 0; i < 8 && h > v.opt.output_lines; i++) {
+        int nh = h / 2 > v.opt.output_lines ? h / 2 : v.opt.output_lines;
+        int nw = (int)(((long long)w * nh + h / 2) / h);
+        VkImageBlit bl;
+        if (!down_target(i, nw, nh))
+            break;
+        down_barrier(v.down[i].img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        memset(&bl, 0, sizeof bl);
+        bl.srcSubresource.aspectMask = bl.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        bl.srcSubresource.layerCount = bl.dstSubresource.layerCount = 1;
+        bl.srcOffsets[1].x = w;
+        bl.srcOffsets[1].y = h;
+        bl.dstOffsets[1].x = nw;
+        bl.dstOffsets[1].y = nh;
+        bl.srcOffsets[1].z = bl.dstOffsets[1].z = 1;
+        vkCmdBlitImage(c, from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, v.down[i].img,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl, VK_FILTER_LINEAR);
+        down_barrier(v.down[i].img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        from = v.down[i].img;
+        last = i;
+        w = nw;
+        h = nh;
+    }
+    /* all back to what's sampled between frames */
+    down_barrier(src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    for (i = 0; i <= last; i++)
+        down_barrier(v.down[i].img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    return last;
+}
+
 static int make_target(int i)
 {
     target *t = &v.tg[i];
@@ -745,6 +820,8 @@ static void release_scene(void)
     int i;
     for (i = 0; i < 2; i++)
         release_target(&v.tg[i]);
+    for (i = 0; i < 8; i++)
+        release_down(i);
 }
 
 /* ---------------------------------------------------------------- the swapchain */
@@ -2029,7 +2106,7 @@ static void vk_compose_target(int ti)
     VkResult r;
     double sx, sy, s;
     float vw, vh;
-    int cw, ch, shaded;
+    int cw, ch, shaded, lvl;
     if (!v.ready)
         return;
     if (v.opt.perf_log && ++g_stat.frames == 300) {
@@ -2121,6 +2198,7 @@ static void vk_compose_target(int ti)
                 VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
+    lvl = downscale(c, t->resolved ? t->resolved : t->color);
     /* keep the game's aspect (pillar/letterbox) unless told to stretch */
     sx = (double)v.back_w / v.app_w;
     sy = (double)v.back_h / v.app_h;
@@ -2134,6 +2212,11 @@ static void vk_compose_target(int ti)
         src.fmt = VK_FORMAT_R8G8B8A8_UNORM;
         src.w = (unsigned)v.scene_w;
         src.h = (unsigned)v.scene_h;
+        if (lvl >= 0) {
+            src.img = v.down[lvl].img;
+            src.w = (unsigned)v.down[lvl].w;
+            src.h = (unsigned)v.down[lvl].h;
+        }
         dst.img = v.swap_img[g_img];
         dst.fmt = v.swap_fmt;
         dst.w = v.swap_w;
@@ -2160,7 +2243,8 @@ static void vk_compose_target(int ti)
         vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, v.pipe_blit);
         vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, v.layout, 0, 1,
                                 v.opt.nearest_upscale ? &v.set_blit_point : &v.set_blit_linear, 0, NULL);
-        vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, v.layout, 1, 1, &t->set, 0, NULL);
+        vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, v.layout, 1, 1,
+                                lvl >= 0 ? &v.down[lvl].set : &t->set, 0, NULL);
         vkCmdDraw(c, 3, 1, 0, 0);
     }
     set_viewport(0, 0, (float)v.back_w, (float)v.back_h, v.back_w, v.back_h);
@@ -2277,6 +2361,11 @@ static void vk_set_vsync(int on)
     }
 }
 
+static void vk_set_output_lines(int lines)
+{
+    v.opt.output_lines = lines;
+}
+
 static void vk_set_nearest_upscale(int on)
 {
     v.opt.nearest_upscale = on;
@@ -2372,7 +2461,7 @@ const gfx_backend gfx_backend_vulkan = {
     vk_set_texture, vk_set_state, vk_draw, vk_clear,
     vk_present, vk_use_target, vk_present_target, vk_compose_target,
     vk_flip_at, vk_wait_flip, vk_get_options,
-    vk_set_vsync, vk_set_nearest_upscale, vk_set_anisotropy, vk_set_scene, vk_set_shader,
+    vk_set_vsync, vk_set_nearest_upscale, vk_set_output_lines, vk_set_anisotropy, vk_set_scene, vk_set_shader,
     vk_finish_depth,
     1,   /* deep driver calls (pipeline compiles): never on the game's stacks */
 };

@@ -60,6 +60,7 @@ typedef struct {
                                      < 0 = nearest: point sampling even where the game asks for linear */
     int vsync;
     int nearest_upscale;          /* present the image with point instead of linear filtering */
+    int output_lines;             /* average the picture down to this many lines before the screen, 0 = off */
     int stretch;                  /* fill the window instead of keeping the game's aspect */
     int no_fog;                   /* ignore the game's fog */
     int fog_from_w;               /* fog depth = 1/rhw instead of z */
@@ -116,6 +117,7 @@ void gfx_wait_flip(void);
 const gfx_options *gfx_get_options(void);
 void gfx_set_vsync(int on);
 void gfx_set_nearest_upscale(int on);
+void gfx_set_output_lines(int lines);     /* gfx_options.output_lines */
 void gfx_set_anisotropy(int n);
 void gfx_set_scene(int render_scale, int msaa);
 int gfx_set_shader(const char *path);   /* full path or "" */

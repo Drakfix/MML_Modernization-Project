@@ -27,6 +27,7 @@ typedef struct {
     const gfx_options *(*get_options)(void);
     void (*set_vsync)(int on);
     void (*set_nearest_upscale)(int on);
+    void (*set_output_lines)(int lines);
     void (*set_anisotropy)(int n);
     void (*set_scene)(int render_scale, int msaa);
     int (*set_shader)(const char *path);

@@ -62,7 +62,7 @@
 #define MAX_PRESETS 4096
 
 enum {
-    IT_FPS, IT_SHOWFPS, IT_VSYNC, IT_RES, IT_MSAA, IT_TEXFILTER, IT_UPSCALE,
+    IT_FPS, IT_SHOWFPS, IT_VSYNC, IT_RES, IT_MSAA, IT_TEXFILTER, IT_UPSCALE, IT_DOWNSCALE,
     IT_SHADER, IT_SHADER_RES, IT_FOG, IT_LOD, IT_HDTEX,
     IT_HUD_SCALE,    /* size of the corner HUD: gauges and minimap ([video] hud_scale) */
     IT_TOUCH_OPACITY,   /* the touch controls' opacity, Android ([controls] touch_opacity) */
@@ -175,6 +175,7 @@ static const item g_game_items[] = {
     { 0, IT_SHOWFPS, "FPS counter", "Shows how many frames per second reach the screen, in the top-right corner." },
     { 0, IT_VSYNC, "Vsync", "Locks frames to your monitor's refresh so the picture never tears. Adds a little lag." },
     { 0, IT_RES, "Resolution", "Display renders at your monitor's resolution. 1x to 4x are multiples of the game's 480 lines." },
+    { 0, IT_DOWNSCALE, "Downscale", "Shrinks the picture to 480 or 240 lines. With a higher Resolution this gives a smooth low-resolution look." },
     { 0, IT_MSAA, "Antialiasing", "Smooths jagged polygon edges. ReShade depth effects stop working while it's on." },
     { 0, IT_TEXFILTER, "Texture filter", "Nearest keeps the original pixel-art look. Anisotropic keeps floors and walls sharp when you look along them." },
     { 0, IT_UPSCALE, "Upscaling", "How a lower resolution is stretched to the screen. Nearest keeps the pixels crisp." },
@@ -406,6 +407,9 @@ static const item g_start_items[] = {
     { PG_DISPLAY, IT_RES, "Render resolution", "The resolution the 3D scene is rendered at before it's scaled to "
       "the screen. Native renders at your display's resolution. 1x to 4x are multiples of the game's original 480 "
       "lines: lower values keep the original pixelated look and cost less GPU time." },
+    { PG_DISPLAY, IT_DOWNSCALE, "Downscale", "Averages the rendered picture down to 480 or 240 lines before "
+      "it's scaled to the screen: 3D and 2D share one pixel size, without the shimmering of rendering that low. "
+      "Set Render resolution higher than this, 4x for the smoothest result." },
     { PG_DISPLAY, IT_CHOICE, "Aspect ratio", "Fill screen (experimental) makes the picture as wide as your "
       "screen (16:10, ultrawide, a phone): a wider field of view, the HUD at the screen's edges, 4:3 backgrounds stretched to fit. "
       "Screens wider than 16:9 now draw all the way to the sides, but that hasn't been tested much yet. 16:9 keeps "
@@ -681,7 +685,7 @@ static struct {
     int pad_ui;                             /* button prompts for the pad (else the keyboard) */
     char ini[MAX_PATH], game_dir[MAX_PATH];
     /* values */
-    int fps, showfps, vsync, res, msaa, shader_game_res, nearest, texf, fog, lod_full, hdtex;   /* texf: TEXF_* */
+    int fps, showfps, vsync, res, down, msaa, shader_game_res, nearest, texf, fog, lod_full, hdtex;   /* texf: TEXF_* */
     int cam_speed, inv_x, inv_y, mouse, reticle, aim_camera, crosshair, lock_shoulder, aim_sens, trans;
     int aim_free, walk_shoot, backjog, assist, homing, shcam, anim_blend, camfade;   /* crosshair: 0 off, 1 while aiming, 2 always */
     int hud_scale;                      /* index into HUD_SCALES */
@@ -995,7 +999,7 @@ static const char *shader_path(void)
 static int effective_scale(void)
 {
     /* CRT presets want the game's own resolution */
-    if (shader_path()[0] && M.res == 0)
+    if (shader_path()[0] && M.res == 0 && !M.down)
         return M.shader_game_res ? 1 : 0;
     return M.res;
 }
@@ -1077,6 +1081,11 @@ static void apply(int kind)
         ini_str("video", "shader", rel);
         break;
     }
+    case IT_DOWNSCALE:
+        gfx_set_output_lines(M.down == 1 ? 480 : M.down == 2 ? 240 : 0);
+        gfx_set_scene(effective_scale(), M.msaa);
+        ini_int("video", "output_lines", M.down == 1 ? 480 : M.down == 2 ? 240 : 0);
+        break;
     case IT_UPSCALE:
         gfx_set_nearest_upscale(M.nearest);
         ini_int("video", "nearest_upscale", M.nearest);
@@ -1273,6 +1282,7 @@ static void change(int kind, int dir)
         break;
     case IT_SHADER_RES: M.shader_game_res = !M.shader_game_res; break;
     case IT_UPSCALE: M.nearest = !M.nearest; break;
+    case IT_DOWNSCALE: M.down = cycle(M.down, 3, dir); break;
     case IT_TEXFILTER: M.texf = cycle(M.texf, 3, dir); break;
     case IT_FOG: M.fog = cycle(M.fog, 3, dir); break;
     case IT_LOD: M.lod_full = !M.lod_full; break;
@@ -1507,6 +1517,7 @@ static void value_text(int kind, char *out, size_t n)
         break;
     }
     case IT_SHADER_RES: strcpy_s(out, n, M.shader_game_res ? "Native (480p)" : "Output"); break;
+    case IT_DOWNSCALE: strcpy_s(out, n, M.down == 1 ? "480p" : M.down == 2 ? "240p" : "Off"); break;
     case IT_UPSCALE: strcpy_s(out, n, M.nearest ? "Nearest neighbor" : "Bilinear"); break;
     case IT_TEXFILTER:
         strcpy_s(out, n, M.texf == TEXF_NEAREST ? "Nearest neighbor" : M.texf == TEXF_ANISO ? "Anisotropic 16x" : "Bilinear");
@@ -3946,6 +3957,8 @@ static void load_values(const char *ini, const char *game_dir)
     M.res = GetPrivateProfileIntA("video", "render_scale", 0, ini);
     if (M.res < 0 || M.res > 4)
         M.res = 0;
+    M.down = GetPrivateProfileIntA("video", "output_lines", 0, ini);
+    M.down = M.down == 480 ? 1 : M.down == 240 ? 2 : 0;
     M.msaa = GetPrivateProfileIntA("video", "msaa", 1, ini);
     if (M.msaa != 4 && M.msaa != 8)
         M.msaa = 1;

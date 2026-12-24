@@ -162,7 +162,7 @@ typedef struct {
 } tex_proxy;
 
 enum { Q_TEX_CREATE = 1, Q_TEX_UPLOAD, Q_TEX_DESTROY, Q_SET_TEXTURE, Q_SET_STATE, Q_DRAW, Q_CLEAR, Q_PRESENT,
-       Q_USE_TARGET, Q_PRESENT_TARGET, Q_COMPOSE_TARGET, Q_FLIP_AT, Q_RUN, Q_SET_VSYNC, Q_SET_NEAREST, Q_SET_ANISO,
+       Q_USE_TARGET, Q_PRESENT_TARGET, Q_COMPOSE_TARGET, Q_FLIP_AT, Q_RUN, Q_SET_VSYNC, Q_SET_NEAREST, Q_SET_ANISO, Q_SET_OUTPUT,
        Q_FINISH_DEPTH };
 
 typedef struct { uint32_t op, size; } qhead;   /* size: the whole command, a multiple of 8 */
@@ -357,6 +357,7 @@ static void run_cmd(uint32_t op, void *p)
     case Q_RUN: ((q_run *)p)->fn(((q_run *)p)->arg); break;
     case Q_SET_VSYNC: g_be->set_vsync(((q_int *)p)->v); break;
     case Q_SET_NEAREST: g_be->set_nearest_upscale(((q_int *)p)->v); break;
+    case Q_SET_OUTPUT: g_be->set_output_lines(((q_int *)p)->v); break;
     case Q_SET_ANISO: g_be->set_anisotropy(((q_int *)p)->v); break;
     case Q_FINISH_DEPTH: g_be->finish_depth(((q_int *)p)->v); break;
     default: break;
@@ -677,6 +678,16 @@ void gfx_set_nearest_upscale(int on)
     }
     OWN(gfx_set_nearest_upscale, on, 4);
     g_be->set_nearest_upscale(on);
+}
+
+void gfx_set_output_lines(int lines)
+{
+    if (QUEUED) {
+        q_int_cmd(Q_SET_OUTPUT, lines);
+        return;
+    }
+    OWN(gfx_set_output_lines, lines, 4);
+    g_be->set_output_lines(lines);
 }
 
 void gfx_set_anisotropy(int n)
