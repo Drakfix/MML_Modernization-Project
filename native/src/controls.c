@@ -2740,6 +2740,9 @@ static void on_player_update(regs_t *r)
 {
     if (r->eax != G_PLAYER)
         return;
+    /* the analog speed is for this update only: the returns below (the game's own camera, as at a
+       door) must not keep the last one */
+    loco_pct = 100;
     if (g_style_notice && controls_in_gameplay()) {
         /* (for whoever skips the start menu, which asks; Later there brings it here too) */
         char how[96];
@@ -2865,7 +2868,9 @@ static void on_player_update(regs_t *r)
 static void on_apply_velocity(regs_t *r)
 {
     int st;
-    if (r->eax != G_PLAYER)
+    /* scripted or locked input (the walk through a door): the game's own speed and heading. Its
+       walk lasts a set number of updates, so a changed speed moved where it ends (issue #61) */
+    if (r->eax != G_PLAYER || (P8(PL_INPUT_FLAGS) & 0x60))
         return;
     st = P8(PL_STATE);
     if (cam_active && (st == 3 || skate_air))
