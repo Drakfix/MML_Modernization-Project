@@ -122,7 +122,7 @@ void autosave_draw_install(void)
 
 void autosave_load(const char *ini)
 {
-    g_on = GetPrivateProfileIntA("general", "autosave", 1, ini) != 0;
+    g_on = GetPrivateProfileIntA("general", "autosave", 0, ini) != 0;
 }
 
 void autosave_install(const char *ini)

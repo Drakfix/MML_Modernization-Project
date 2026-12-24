@@ -200,7 +200,7 @@ https://github.com/user-attachments/assets/fb09b2bd-8df2-4b71-be05-b0ba29e5be6a
 - **In-game settings menu** (F1, or Back + Start). Changes apply instantly.
 - **Save pages:** nine pages of ten saves. LB / RB change the page on the Load and Save screens.
 - **Quick save** (F6, or Back + RB) to a page of its own, which keeps the last ten.
-- **Autosave (experimental)** on the way through doors, to a slot of its own. It can be turned off.
+- **Autosave (experimental)** on the way through doors, to a slot of its own. Off by default.
 - **Separate volumes** for music, sound effects and voices. Music can go up to 400% for the quiet
   tracks some audio mods use, without distorting.
 - **Continuous music:** going into an area with the same track, such as a shop, keeps it playing.
@@ -589,7 +589,7 @@ locks on. The crosshair appears while zoomed and with each shot.
 | What it holds | The game as it was just before, so loading puts you in front of the door |
 | Cutscenes | Room changes made by cutscenes do not save |
 | Slots | One, written over each time. Your own saves are never touched |
-| Setting | **Autosave (experimental)** on the start menu's **Game** page and in the in-game menu (on by default) |
+| Setting | **Autosave (experimental)** on the start menu's **Game** page and in the in-game menu (off by default) |
 
 </details>
 

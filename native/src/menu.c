@@ -144,7 +144,7 @@ static const choice CH_PROMPTS[] = { { "Auto", "controls.button_prompts=auto" },
                                      { "PlayStation 5", "controls.button_prompts=ps5" },
                                      { "Nintendo Switch", "controls.button_prompts=switch" } };
 /* [general] autosave: the game saved on the way through a door (autosave.c) */
-static const choice CH_AUTOSAVE[] = { { "On", "general.autosave=1" }, { "Off", "general.autosave=0" } };
+static const choice CH_AUTOSAVE[] = { { "Off", "general.autosave=0" }, { "On", "general.autosave=1" } };
 #define AUTOSAVE_HELP "Saves as Mega Man goes through a door, up a ladder or out of an area, to a slot of its " \
     "own on the Load Data screen (the Autosave tab). Your saves are never written over."
 /* [general] save_hints: the line on the save lists and the full quick saves' warning (savepages.c) */
