@@ -199,7 +199,8 @@ for comparisons.
 - `src/gfx_ui.c`, `src/ui_style.c` our UI layer (font atlas, shapes) and its shared look
 - `src/menu.c` in-game settings menu (F1 / Back + Start) and the Back pad chords
 - `src/hints.c` shortcut banner on the title screen
-- `src/quicksave.c` quick save to slot 10 (F6 / Back + RB)
+- `src/quicksave.c` quick save (F6 / Back + RB)
+- `src/savepages.c` save pages (LB / RB on the save lists) and the quick saves' page
 - `src/rshader.c` RetroArch shader presets through librashader.dll
 - `src/texreplace.c` HD texture replacement and dumping
 - `src/clipfix.c` exact texture coordinates where the near plane cuts models

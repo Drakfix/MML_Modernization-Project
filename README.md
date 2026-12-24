@@ -198,7 +198,8 @@ https://github.com/user-attachments/assets/fb09b2bd-8df2-4b71-be05-b0ba29e5be6a
 - **Start menu** with every setting, the game import and the updates, before the game starts. It
   can be skipped.
 - **In-game settings menu** (F1, or Back + Start). Changes apply instantly.
-- **Quick save** (F6, or Back + RB) to a dedicated slot.
+- **Save pages:** nine pages of ten saves. LB / RB change the page on the Load and Save screens.
+- **Quick save** (F6, or Back + RB) to a page of its own, which keeps the last ten.
 - **Separate volumes** for music, sound effects and voices. Music can go up to 400% for the quiet
   tracks some audio mods use, without distorting.
 - **Continuous music:** going into an area with the same track, such as a shop, keeps it playing.
@@ -291,7 +292,7 @@ hash, and only supported builds are patched.
 
 | Installed into | Behavior |
 |----------------|----------|
-| Its own folder | The import copies the game into the app's folder (Rockman DASH into `Japanese`, with its own saves) and patches the copy. The folder you picked is not changed. To bring your saves along, make sure the `DASH_*.MCD` files are in it. |
+| Its own folder | The import copies the game into the app's folder (Rockman DASH into `Japanese`, with its own saves) and patches the copy. The folder you picked is not changed. To bring your saves along, make sure the `DASH*.MCD` files are in it. |
 | The game folder | The app plays that copy with its saves, and nothing is copied. `MEGAMAN.EXE` is not changed: the patched program is added as `MEGAMAN_NATIVE.EXE`. Conflicting wrapper DLLs are moved to `Modernization\quarantined-wrappers`, and the intro is kept as `CAPCOM.AVI.original`. |
 
 The other version can be imported at any time on the **Game** page. In a Rockman DASH folder, the
@@ -335,7 +336,7 @@ This is not the same as the blue **Windows protected your PC** screen (SmartScre
 <summary>Steps and updates</summary>
 
 1. Copy your Mega Man Legends folder (the one with `MEGAMAN.EXE`, `DAT`, `BGM` and `SPH`) to the
-   device, for example into `Download`. To bring your saves along, include the `DASH_*.MCD`
+   device, for example into `Download`. To bring your saves along, include the `DASH*.MCD`
    files.
 2. Download `MML-<version>-android-arm64.apk` from the [latest release](../../releases) and install it (allow
    installing apps from your browser or file manager when Android asks).
@@ -375,7 +376,7 @@ renderer, not on real Linux hardware or the Steam Deck. [Reports](#reporting-bug
 
 1. Download `mml-linux-<version>-x86_64.tar.gz` from the [latest release](../../releases) and
    extract it anywhere.
-2. Copy your Mega Man Legends folder to the computer, with the `DASH_*.MCD` files if you want
+2. Copy your Mega Man Legends folder to the computer, with the `DASH*.MCD` files if you want
    your saves.
 3. Start `mml` in the extracted `mml-linux` folder.
 4. Choose **Import Mega Man Legends (US)** and pick the game folder.
@@ -406,12 +407,12 @@ knows how to set it up.
 1. Add Mega Man Legends Modernization Project in the launcher.
 2. When it asks for your game, pick your Mega Man Legends folder (the one with `MEGAMAN.EXE`,
    `DAT`, `BGM` and `SPH`; a Rockman DASH folder with `ROCKMAN.EXE` works too). Include the
-   `DASH_*.MCD` files if you want your saves.
+   `DASH*.MCD` files if you want your saves.
 3. The launcher copies and patches the game once. Then press **Play**.
 
 On Windows and Linux everything the game makes (the copy of your game, `mml.ini`, saves and logs)
 goes into the launcher's data folder for this game, `recompdata` next to the app. Saves are the
-`DASH_*.MCD` files in it, and in its `Japanese` folder for Rockman DASH. The game's own
+`DASH*.MCD` files in it, and in its `Japanese` folder for Rockman DASH. The game's own
 settings are in the launcher's settings for the game and in the in-game start menu. Hold **Back**
 (**F2** on the keyboard) on the title screen to open the start menu again.
 
@@ -564,11 +565,19 @@ On the boat rides Roll steers, and Mega Man only turns, aims and shoots. With mo
 With **Aim button** set to free aim (as in the Shooter style), the button always zooms and never
 locks on. The crosshair appears while zoomed and with each shot.
 
-### Quick save
+### Save pages and quick save
 
-Quick save writes to save slot 10, shown as "Quick save" on the load screen. It never overwrites
-a slot 10 save made from the game's own save menu, and it only works while you are in control of
-Mega Man.
+| On the Load Data and Save Data screens | Action |
+| --- | --- |
+| LB / RB | Previous / next page |
+| Q / E, or Page Up / Page Down | Previous / next page |
+
+- There are nine pages of ten saves. Page 1 holds the game's own saves.
+- Quick saves have their own page on the load screen. The newest is first, and the last ten are kept.
+- A row of tabs under the list shows which pages hold saves, and a line explains what to press.
+- The load screen skips empty pages.
+- Both screens open on the numbered page you used last. Quick saving does not change it.
+- Quick save only works while you are in control of Mega Man.
 
 </details>
 
@@ -627,7 +636,7 @@ fallback.
 
 ## Uninstalling
 
-Saves are the `DASH_*.MCD` files. Copy them out first if you want to keep them.
+Saves are the `DASH*.MCD` files. Copy them out first if you want to keep them.
 
 <details>
 <summary>Steps for each platform</summary>
@@ -661,7 +670,7 @@ and in its `Japanese` folder. The folder you imported from is not changed.
 **Linux:** delete the `mml-linux` folder and `~/.local/share/mml-modernization`.
 
 **RecompLauncher:** remove the game in the launcher. Its data folder (`recompdata`) holds the
-saves, so copy the `DASH_*.MCD` files out first.
+saves, so copy the `DASH*.MCD` files out first.
 
 </details>
 

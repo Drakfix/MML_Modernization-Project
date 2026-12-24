@@ -47,6 +47,7 @@
 #include "fog.h"
 #include "lod.h"
 #include "quicksave.h"
+#include "savepages.h"
 #include "recomp.h"
 #include "clipfix.h"
 #include "interp.h"
@@ -697,6 +698,7 @@ static void on_frame(regs_t *r)
     widecull_frame();
     quicksave_frame();
     menu_frame();
+    savepages_frame();
     hints_frame();
     clipfix_frame();
     toast_frame();
@@ -1057,8 +1059,9 @@ void mml_init(void)
     /* [general] all_difficulties=1: Easy, Normal and Hard on the title menu without a cleared save
      * (difficulty.c; installed either way, the menus turn it on and off) */
     difficulty_install(g_ini);
+    savepages_install(g_game_dir);   /* LB / RB on the save lists: more pages */
     if (GetPrivateProfileIntA("debug", "quick_save", 1, g_ini)) {   /* on by default; =0 turns it off */
-        quicksave_install(g_game_dir);
+        quicksave_install();
     }
     if (GetPrivateProfileIntA("video", "terrain_clip", 1, g_ini))
         terrain_clip_install(ini_float("debug", "clip_near_scale", 1.0f));
@@ -1107,6 +1110,7 @@ void mml_init(void)
                 toast_use_ui();                    /* notices in our UI's style, under the menu */
                 fps_counter_install(GetPrivateProfileIntA("video", "show_fps", 0, g_ini));   /* [video] show_fps */
                 hints_install(g_ini);              /* shortcut card on the title screen */
+                savepages_draw_install();          /* the page bar on the save lists, under the menu */
                 menu_install(g_ini, g_home);   /* in-game options (F1 / Back + Start) */
             }
             /* [video] smooth_sky=1: background layers scroll sub-pixel smooth */

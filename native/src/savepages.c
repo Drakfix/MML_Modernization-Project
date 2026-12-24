@@ -1,0 +1,449 @@
+/* Save pages: more than ten saves, and the quick saves on a page of their own.
+ *
+ * The game keeps its save file name in one place, "DASH_xy.MCD" in its data (0x530525; x = slot / 5,
+ * y = slot % 5), and only the save menu uses it. Changing the fifth character turns its ten slots
+ * into another set of files:
+ *   page 1        DASH_xy.MCD   the game's own files
+ *   pages 2 to 9  DASH2xy.MCD ... DASH9xy.MCD
+ *   quick saves   DASHQxy.MCD   newest in slot 00
+ *
+ * On the Load Data or Save Data list, LB / RB (Q / E, Page Up / Down) change the page: the name is
+ * changed and the menu goes back to its first state, where the game itself reads the ten headers
+ * and opens the list again. Loading skips pages with no saves. The quick saves can be loaded but
+ * not saved over.
+ *
+ * Under the list, a row of tabs shows every page (the one up, those with saves, the empty ones)
+ * and a line says where the quick saves are or how to make one.
+ *
+ * The lists open on the numbered page last used (DASH_PAGE.txt keeps it): quick saving, or loading
+ * a quick save, doesn't move them.
+ *
+ * The menu is one fixed structure (FUN_004A86B8 runs it from 0x55CCF0):
+ *   +0  u16  1 while it runs        +4  u8  1 Save Data, 2 Load Data
+ *   +5  u8   0 the list, 1 "no data"  +6  u8  the list's state: 1 = waiting for a choice */
+#include <windows.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "gfx_ui.h"
+#include "guest.h"
+#include "input.h"
+#include "kbm.h"
+#include "log.h"
+#include "menu.h"
+#include "savepages.h"
+#include "ui_style.h"
+
+#define G_SAVE_NAME    0x530525u     /* "DASH_00.MCD" */
+#define G_MENU         0x55CCF0u
+#define G_BOX1         0x55BA60u     /* the second text box: +0 flags (bit 31 open), +0x48 its script */
+#define G_LIST_SCRIPT  0x52FD11u     /* pointer to the ten-slot list's script */
+#define G_LABEL_PTRS   0x530383u     /* per slot, pointer to its 13-character label in that script */
+#define G_SLOT_HEADER(i) (0x55BDF0u + 0x180u * (i))   /* +0x100 area, +0x109 1 = couldn't be read */
+
+#define SLOTS      10
+#define QUICK      0                 /* page numbers: 0 the quick saves, 1..PAGES the others */
+#define PAGES      9
+#define MODE_SAVE  1
+#define MODE_LOAD  2
+
+static char g_dir[MAX_PATH];
+static int g_on, g_ready;
+static int g_page = 1;               /* the page the game's file name points at */
+static int g_last = 1;               /* the page the lists open on: a numbered one */
+static int g_open;                   /* the menu was running last frame */
+static int g_looked;                 /* ... its "no data" screen was looked at */
+static unsigned g_used;              /* bit p: page p has saves (looked up as the list comes up) */
+static unsigned g_prev_keys;
+static int g_row = -1;               /* the cursor's row, kept over a page change */
+static volatile int g_bar, g_bar_page = 1, g_bar_mode;     /* for the draw side */
+static volatile unsigned g_bar_used;
+
+static char page_char(int page)
+{
+    return page == QUICK ? 'Q' : page == 1 ? '_' : (char)('0' + page);
+}
+
+static void slot_path(char *out, size_t n, int page, int slot)
+{
+    _snprintf_s(out, n, _TRUNCATE, "%s\\DASH%c%d%d.MCD", g_dir, page_char(page), slot / 5, slot % 5);
+}
+
+static int page_used(int page)
+{
+    char path[MAX_PATH];
+    FILE *f;
+    int i;
+    for (i = 0; i < SLOTS; i++) {
+        slot_path(path, sizeof path, page, i);
+        if (fopen_s(&f, path, "rb") == 0) {
+            fclose(f);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* the first page that has a save, from page 1 on, the quick saves last; page 1 when there is none */
+static int first_used(void)
+{
+    int p;
+    for (p = 1; p <= PAGES; p++)
+        if (page_used(p))
+            return p;
+    return page_used(QUICK) ? QUICK : 1;
+}
+
+/* point the game's file name at a page */
+static void set_page(int page)
+{
+    char *name = (char *)GUEST(GA(G_SAVE_NAME));
+    if (memcmp(name, "DASH", 4) != 0)
+        return;
+    name[4] = page_char(page);
+    g_page = page;
+}
+
+static void remember(int page)
+{
+    char path[MAX_PATH];
+    FILE *f;
+    if (page == g_last)
+        return;
+    g_last = page;
+    _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\DASH_PAGE.txt", g_dir);
+    if (fopen_s(&f, path, "w") == 0) {
+        fprintf(f, "%d\n; the save page last used\n", page);
+        fclose(f);
+    }
+}
+
+static void recall(void)
+{
+    char path[MAX_PATH];
+    FILE *f;
+    int page = 1;
+    _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\DASH_PAGE.txt", g_dir);
+    if (fopen_s(&f, path, "r") == 0) {
+        if (fscanf_s(f, "%d", &page) != 1 || page < 1 || page > PAGES)
+            page = 1;
+        fclose(f);
+    }
+    g_last = page;
+    set_page(page_used(page) ? page : first_used());
+}
+
+static unsigned used_pages(void)
+{
+    unsigned used = 0;
+    int p;
+    for (p = 0; p <= PAGES; p++)
+        if (page_used(p))
+            used |= 1u << p;
+    return used;
+}
+
+/* the next page LB (dir < 0) or RB goes to: Load Data skips the empty ones, Save Data the quick
+ * saves; the page itself when there is nowhere else */
+static int neighbour(int page, int dir, int mode, unsigned used)
+{
+    int k, p = page;
+    for (k = 0; k <= PAGES; k++) {
+        p = (p + dir + PAGES + 1) % (PAGES + 1);
+        if (p == page)
+            break;
+        if (mode == MODE_SAVE ? p != QUICK : used >> p & 1)
+            return p;
+    }
+    return page;
+}
+
+/* back to the menu's first state: the game reads the ten headers of the new names */
+static void reopen(void)
+{
+    GVAR(uint8_t, G_MENU + 5) = 0;
+    GVAR(uint8_t, G_MENU + 6) = 0;
+}
+
+/* "Quick save" instead of "No data!" on a slot that does hold a save: one made away from the save
+ * points carries no area */
+static void label_slots(void)
+{
+    static const uint8_t no_data[13] = { 0x22, 0x3D, 0x0A, 0x32, 0x2F, 0x42, 0x2F, 0x0D, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A };
+    static const uint8_t quick[13] = { 0x25, 0x43, 0x37, 0x31, 0x39, 0x0A, 0x41, 0x2F, 0x44, 0x33, 0x0A, 0x0A, 0x0A };
+    int i;
+    if (addr_game != GAME_US)   /* (the Japanese labels are in its own characters: not mapped yet) */
+        return;
+    for (i = 0; i < SLOTS; i++) {
+        const uint8_t *hdr = (const uint8_t *)GUEST(G_SLOT_HEADER(i));
+        uint32_t at = GVAR(uint32_t, G_LABEL_PTRS + 4 * i);
+        if (at && hdr[0x109] == 0 && hdr[0x100] == 0 && memcmp(GUEST(at), no_data, sizeof no_data) == 0)
+            memcpy(GUEST(at), quick, sizeof quick);
+    }
+}
+
+/* LB / RB and their keys, newly pressed: -1, 1 or 0 */
+static int page_pressed(void)
+{
+    unsigned keys = 0, pressed;
+    int pad = menu_pad_buttons();
+    if (!(pad & BTN_BACK)) {   /* (Back + LB / RB are the cheat menu and the quick save) */
+        if (pad & BTN_LB) keys |= 1;
+        if (pad & BTN_RB) keys |= 2;
+    }
+    if (kbm_key('Q') || kbm_key(VK_PRIOR)) keys |= 1;
+    if (kbm_key('E') || kbm_key(VK_NEXT)) keys |= 2;
+    pressed = keys & ~g_prev_keys;
+    g_prev_keys = keys;
+    return pressed & 1 ? -1 : pressed & 2 ? 1 : 0;
+}
+
+void savepages_frame(void)
+{
+    int open, mode, sub, state, dir, to;
+    if (!g_on)
+        return;
+    if (!g_ready) {
+        g_ready = 1;
+        recall();
+    }
+    dir = page_pressed();   /* (every frame: a button held while the menu opens is not a press) */
+    mode = GVAR(uint8_t, G_MENU + 4);
+    open = GVAR(uint16_t, G_MENU) == 1 && (mode == MODE_SAVE || mode == MODE_LOAD);
+    if (!open) {
+        g_bar = 0;
+        if (g_open) {   /* the menu closed: the lists open on this page next time, if it is a numbered
+                           one that holds anything; else on the one they opened on before */
+            g_open = 0;
+            g_looked = 0;
+            g_row = -1;
+            if (g_page != QUICK && page_used(g_page))
+                remember(g_page);
+            set_page(page_used(g_last) ? g_last : first_used());
+        }
+        return;
+    }
+    g_open = 1;
+    sub = GVAR(uint8_t, G_MENU + 5);
+    state = GVAR(uint8_t, G_MENU + 6);
+    if (mode == MODE_SAVE && g_page == QUICK) {   /* (no saving over the quick saves) */
+        set_page(g_last);
+        reopen();
+        return;
+    }
+    if (mode == MODE_LOAD && sub == 1) {   /* "no data" on this page, but another one has saves */
+        g_bar = 0;
+        if (g_looked)
+            return;
+        g_looked = 1;
+        to = first_used();
+        if (to != g_page && page_used(to)) {
+            set_page(to);
+            reopen();
+        }
+        return;
+    }
+    label_slots();
+    /* the list is up and waiting: the menu says so and the second box holds the list */
+    if (sub != 0 || state != 1 || !(GVAR(uint32_t, G_BOX1) & 0x80000000u) ||
+        GVAR(uint32_t, G_BOX1 + 0x48) != GVAR(uint32_t, GA(G_LIST_SCRIPT))) {
+        g_bar = 0;
+        return;
+    }
+    if (g_row >= 0 && (GVAR(uint32_t, G_BOX1) & 0x1000000u)) {   /* the new list's cursor is set up */
+        GVAR(uint8_t, G_BOX1 + 0x71) = (uint8_t)g_row;
+        g_row = -1;
+    }
+    if (!g_bar)
+        g_used = used_pages();
+    g_bar_page = g_page;
+    g_bar_mode = mode;
+    g_bar_used = g_used;
+    g_bar = 1;
+    if (!dir || menu_blocks_input())
+        return;
+    to = neighbour(g_page, dir, mode, g_used);
+    if (to == g_page)
+        return;
+    g_row = GVAR(uint8_t, G_BOX1 + 0x71);
+    set_page(to);
+    reopen();
+    log_printf("savepages: %s, page %d", mode == MODE_SAVE ? "Save Data" : "Load Data", to);
+}
+
+int savepages_add_quick(const void *block, size_t n)
+{
+    char tmp[MAX_PATH], from[MAX_PATH], to[MAX_PATH];
+    FILE *f;
+    int i, ok;
+    _snprintf_s(tmp, sizeof tmp, _TRUNCATE, "%s\\DASHQ.tmp", g_dir);
+    if (fopen_s(&f, tmp, "wb") != 0)
+        return 0;
+    ok = fwrite(block, 1, n, f) == n;
+    ok = fclose(f) == 0 && ok;
+    if (!ok) {
+        DeleteFileA(tmp);
+        return 0;
+    }
+    slot_path(to, sizeof to, QUICK, SLOTS - 1);
+    DeleteFileA(to);
+    for (i = SLOTS - 2; i >= 0; i--) {
+        slot_path(from, sizeof from, QUICK, i);
+        slot_path(to, sizeof to, QUICK, i + 1);
+        MoveFileA(from, to);   /* (fails for a slot that isn't there: nothing to move) */
+    }
+    slot_path(to, sizeof to, QUICK, 0);
+    if (!MoveFileA(tmp, to)) {
+        DeleteFileA(tmp);
+        return 0;
+    }
+    return 1;
+}
+
+/* a piece of the hint line: words, a controller button or a keyboard key */
+enum { H_TEXT, H_PAD, H_KEY };
+typedef struct {
+    int kind;
+    const char *s;
+} hint;
+
+/* draws (or with draw_it 0 only measures) the line from x, centred on cy; returns its width */
+static float hint_line(float x, float cy, float u, int draw_it, const hint *h, int n)
+{
+    float ts = 0.6f, ch = u * 0.6f, gap = u * 0.2f, cx = x;
+    float ty = cy - gfx_ui_font_line(UI_FONT_BODY, ts) / 2;
+    int i;
+    for (i = 0; i < n; i++) {
+        if (h[i].kind == H_TEXT) {
+            if (draw_it)
+                ui_text(cx, ty, h[i].s, COL_TEXT, ts);
+            cx += gfx_ui_font_width(UI_FONT_BODY, h[i].s, ts);
+        } else if (h[i].kind == H_PAD) {
+            cx += draw_it ? ui_key_cap(cx, cy, ch, h[i].s) : ui_key_cap_width(ch, h[i].s);
+        } else {
+            cx += draw_it ? ui_kb_cap(cx, cy, ch, h[i].s) : ui_cap_width(ch, h[i].s);
+        }
+        cx += gap;
+    }
+    return cx - x - gap;
+}
+
+/* what to say under the tabs */
+static int hint_pieces(hint *h, int page, int mode, unsigned used)
+{
+    int n = 0;
+#define SAY(k, t) (h[n].kind = (k), h[n].s = (t), n++)
+    if (mode == MODE_LOAD && page == QUICK) {
+        SAY(H_TEXT, "Your quick saves, newest first.");
+    } else if (mode == MODE_LOAD && (used & 1u) && neighbour(page, -1, mode, used) == QUICK) {
+        SAY(H_TEXT, "Press");
+        SAY(H_PAD, "LB");
+        SAY(H_TEXT, "for your quick saves.");
+    } else if (mode == MODE_LOAD && (used & 1u)) {
+        SAY(H_TEXT, "Your quick saves are in the Quick Saves tab.");
+    } else {
+        SAY(H_TEXT, mode == MODE_SAVE ? "Save to any page.  Quick save while playing:"
+                                      : "No quick saves yet.  To make one while playing:");
+        SAY(H_PAD, "Back");
+        SAY(H_TEXT, "+");
+        SAY(H_PAD, "RB");
+#ifndef __ANDROID__
+        SAY(H_TEXT, "or");
+        SAY(H_KEY, "F6");
+#endif
+    }
+#undef SAY
+    return n;
+}
+
+/* one tab: a box with cut corners (none when both colours are 0) and its label in the slanted display
+ * font. The font's advance box isn't where its ink looks centred: the slant leans it to the right and
+ * the capitals sit low in the line, so the label is moved back by that much (u: the UI's line). */
+static void tab(float x, float y, float w, float h, float u, const char *label, float ts, uint32_t top,
+                uint32_t bottom, uint32_t ink)
+{
+    float tx = x + (w - gfx_ui_font_width(UI_FONT_DISPLAY, label, ts)) / 2 - u * 0.082f;
+    float ty = y + (h - gfx_ui_font_line(UI_FONT_DISPLAY, ts)) / 2 - u * 0.047f;
+    if (top || bottom)
+        ui_panel(x + u * 0.04f, y, w - u * 0.08f, h, u * 0.22f, top, bottom);
+    gfx_ui_font_text(UI_FONT_DISPLAY, floorf(tx + 0.5f), floorf(ty + 0.5f), label, ui_col(ink), ui_col(ink), ts);
+}
+
+/* under the list: every page as a tab between the two buttons, and the hint line */
+static void draw(void *user, int sw, int sh)
+{
+    static const char *const NUM[PAGES + 1] = { "", "1", "2", "3", "4", "5", "6", "7", "8", "9" };
+    hint h[8];
+    float u, ch, ts = 0.5f, gap, pad, th, num, quick, lb, rb, row, line, w, ph, x, y, cx, cy, cut;
+    int page = g_bar_page, mode = g_bar_mode, first, p, n;
+    unsigned used = g_bar_used;
+    (void)user;
+    if (!g_bar || menu_blocks_input())
+        return;
+    u = gfx_ui_line(1.0f);
+    ch = u * 0.66f;
+    gap = u * 0.45f;
+    pad = u * 0.5f;
+    cut = u * 0.4f;
+    th = floorf(u * 0.95f + 0.5f);           /* a tab's height */
+    num = floorf(u * 0.95f + 0.5f);          /* a numbered tab's width */
+    quick = floorf(gfx_ui_font_width(UI_FONT_DISPLAY, "QUICK SAVES", ts) + u * 0.6f);
+    first = mode == MODE_SAVE ? 1 : QUICK;   /* (no saving over the quick saves: no tab for them) */
+    lb = ui_key_cap_width(ch, "LB");
+    rb = ui_key_cap_width(ch, "RB");
+#ifndef __ANDROID__
+    lb += ui_cap_width(ch, "Q") + u * 0.2f;
+    rb += ui_cap_width(ch, "E") + u * 0.2f;
+#endif
+    row = lb + gap + (first == QUICK ? quick + gap : 0) + num * PAGES + gap + rb;
+    n = hint_pieces(h, page, mode, used);
+    line = hint_line(0, 0, u, 0, h, n);
+    w = (row > line ? row : line) + pad * 2;
+    ph = u * 2.4f;
+    x = (sw - w) / 2;
+    y = sh * 0.868f;
+    ui_alpha = 1;
+    ui_panel(x, y, w, ph, cut, COL_PANEL_TOP, COL_PANEL_BOT);
+    ui_panel_edge(x, y, w, ph, cut, u * 0.06f, COL_EDGE);
+
+    cx = floorf((sw - row) / 2);
+    cy = floorf(y + u * 0.25f + th / 2);
+    cx += ui_key_cap(cx, cy, ch, "LB");
+#ifndef __ANDROID__
+    cx += u * 0.2f;
+    cx += ui_kb_cap(cx, cy, ch, "Q");
+#endif
+    cx = floorf(cx + gap);
+    for (p = first; p <= PAGES; p++) {
+        const char *label = p == QUICK ? "QUICK SAVES" : NUM[p];
+        float tw = p == QUICK ? quick : num;
+        /* the page up: yellow; with saves: blue; empty: a dim number, no box */
+        int here = p == page, lit = (used >> p & 1) != 0;
+        tab(cx, cy - floorf(th / 2), tw, th, u, label, ts,
+            here ? COL_YELLOW : lit ? COL_BLUE : 0, here ? COL_YELLOW_LO : lit ? COL_BLUE_DARK : 0,
+            here ? COL_NAVY : lit ? COL_TEXT : ui_with_alpha(COL_DIM, 0.5f));
+        cx += tw;
+        if (p == QUICK)
+            cx += gap;
+    }
+    cx += gap;
+#ifndef __ANDROID__
+    cx += ui_kb_cap(cx, cy, ch, "E") + u * 0.2f;
+#endif
+    ui_key_cap(cx, cy, ch, "RB");
+
+    hint_line((sw - line) / 2, y + ph - u * 0.62f, u, 1, h, n);
+}
+
+void savepages_draw_install(void)
+{
+    gfx_ui_add_draw(draw, NULL);
+}
+
+void savepages_install(const char *game_dir)
+{
+    strcpy_s(g_dir, sizeof g_dir, game_dir);
+    g_on = 1;
+}

@@ -185,14 +185,14 @@ void compat_set_game_dir(const char *dir)
    relative to it, the current folder) goes into that folder. */
 static char g_edition_dir[64];
 
-/* Android: the saves (DASH_*, the quick-save notes too) are in a folder of their own, saves/ (the
+/* Android: the saves (DASH*: every page, savepages.c) are in a folder of their own, saves/ (the
    Japanese version's in saves/Japanese), away from the game's data: RecompLauncher's save door
    (RecompSaveDoor.java) hands out that one folder for the cloud saves. */
 static char g_saves_dir[32];
 
 static int is_save_name(const char *name, size_t len)
 {
-    return len >= 5 && strncasecmp(name, "DASH_", 5) == 0;
+    return len >= 5 && strncasecmp(name, "DASH", 4) == 0;
 }
 
 static void saves_mkdir(void)
@@ -261,7 +261,7 @@ static int edition_file(const char *name, size_t len)
     for (i = 0; i < sizeof N / sizeof N[0]; i++)
         if (strlen(N[i]) == len && strncasecmp(name, N[i], len) == 0)
             return 1;
-    return len >= 5 && strncasecmp(name, "DASH_", 5) == 0;   /* the saves (and quick-save notes) */
+    return len >= 5 && strncasecmp(name, "DASH", 4) == 0;   /* the saves, every page (savepages.c) */
 }
 
 static size_t under(const char *p, const char *dir)

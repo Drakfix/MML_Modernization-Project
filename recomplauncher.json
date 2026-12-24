@@ -185,7 +185,7 @@
     "logs": [{ "path": "{data}/Modernization" }]
   },
   "actions": [
-    { "id": "saves", "label": "Saves", "help": "Your save files (DASH_*.MCD) are in this folder.", "open": "saves" },
+    { "id": "saves", "label": "Saves", "help": "Your save files (DASH*.MCD) are in this folder.", "open": "saves" },
     { "id": "mods", "label": "Open Mods Folder", "help": "Texture replacements go in this folder.", "open": "mods" },
     { "id": "logs", "label": "Logs", "help": "mml.log and prepare.log, to attach to a bug report.", "open": "logs" }
   ],
