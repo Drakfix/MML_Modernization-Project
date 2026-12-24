@@ -38,6 +38,13 @@
  *                           the 0x53A upgrade are 0x53A, 0x53B, 0x53C); the Energy Canteen's content and
  *                           capacity are the bytes at 0x77E800 and 0x77E801
  *       0x540 .. 0x57F      Normal Items (0x557 is "EMPTY" and 0x57D..0x57F "JUNK-ITEM", never shown)
+ *   0x572D5C the small objects: 64 slots of 0x58 bytes, taken when their bit in the two dwords at 0x572D54 is set
+ *     (0x80000000 >> slot). Refractor shards live here with most enemy shots and effects, and whatever finds no
+ *     free slot (FUN_004DE13B) isn't made at all, new shards included. A shard (FUN_004AEF67) is type 0x87, kind 0
+ *     (kind 1 is an energy cube): +0 flags (0 = gone, 2 = drawn), +2 type, +3 kind, +8 state (0 made, 1 in the
+ *     air, 2 on the ground, 3 blinking, 4 gone, 5 picked up), +0xA size 0..4 (the bigger, the more it pays),
+ *     +0xB the frames left in the state (150 on the ground), +0x3E s16 fall speed, +0x4A s16 height (down is
+ *     positive).
  */
 #include <windows.h>
 #include <stdint.h>
@@ -65,13 +72,22 @@
 #define G_CANTEEN        0x77E800u   /* u8 content, u8 capacity */
 #define CANTEEN_MAX      10
 #define G_SAVE_CHEATS    0x5F8910u   /* see the top of this file */
+#define G_SMALL_USED     0x572D54u   /* u32[2] */
+#define G_SMALL          0x572D5Cu
+#define SMALL_SIZE       0x58u
+#define N_SMALL          64
+#define SHARD_FRAMES     150         /* the game's own time on the ground */
+#define SHARD_FALLING    300         /* a shard this fast has left the level: let it go */
+/* Kept shards may fill the small objects up to here; the slots above stay for enemy shots, effects and the
+ * shards still to come (one enemy drops at most 16, and 16 energy cubes). */
+#define SMALL_BUDGET     40
 #define PL_HP            0x6Eu
 #define PL_HP_MAX        0xB0u
 /* A pickup pays at most 200 (a shard on Easy); a rain of them in one frame stays far below this. Anything
  * the wallet gains beyond it in one frame is a reward or a loaded save, not shards, and isn't multiplied. */
 #define MULT_MAX_STEP    1000u
 
-enum { T_ONE_HIT, T_HEALTH, T_ENERGY, T_SPECIALS, T_MULT, N_STATE };
+enum { T_ONE_HIT, T_HEALTH, T_ENERGY, T_SPECIALS, T_MULT, T_KEEP, N_STATE };   /* (kept in saves: add at the end) */
 enum { A_REFRACTORS, A_BUSTER_MAX, A_WEAPONS, A_ITEMS, A_HEAL };   /* (the order of the action rows) */
 
 static const cheat_row ROWS[] = {
@@ -85,6 +101,9 @@ static const cheat_row ROWS[] = {
     { CHR_SECTION, "Refractors" },
     { CHR_CHOICE, "Refractor multiplier", "Refractor shards give 2, 3 or 4 times as many refractors. Rewards and "
       "what you spend stay as they are." },
+    { CHR_TOGGLE, "Refractors never disappear", "Refractor shards stay on the ground until you pick them up or leave "
+      "the area. If a great many are lying around, the smallest ones still fade so that the game has room for "
+      "enemy shots and effects." },
     { CHR_ACTION, "Add 10,000 refractors", "Adds 10,000 to the refractors you carry, up to the most the game can "
       "hold." },
     { CHR_SECTION, "Items" },
@@ -367,6 +386,56 @@ static void refractors(void)
     g_wallet_known = 1;
 }
 
+/* Refractors never disappear: hold the countdown of the shards on the ground. When the small objects run short,
+ * the ones worth the least (then the ones there longest) get the game's own countdown back until there is room. */
+static void keep_shards(void)
+{
+    static uint32_t age[N_SMALL];   /* frames on the ground, 0 = not a shard on the ground */
+    static int16_t height[N_SMALL];
+    uint8_t let_go[N_SMALL] = { 0 };
+    int i, used = 0, over;
+    for (i = 0; i < N_SMALL; i++) {
+        uint32_t o = G_SMALL + SMALL_SIZE * (uint32_t)i;
+        int taken = (GVAR(uint32_t, G_SMALL_USED + 4u * (uint32_t)(i >> 5)) & (0x80000000u >> (i & 31))) != 0;
+        int state = GVAR(uint8_t, o + 8);
+        int16_t y = GVAR(int16_t, o + 0x4A);
+        used += taken;
+        if (!taken || !GVAR(uint8_t, o) || GVAR(uint8_t, o + 2) != 0x87 || GVAR(uint8_t, o + 3) != 0
+            || (state != 2 && state != 3)) {
+            age[i] = 0;
+            continue;
+        }
+        /* at rest the game still adds to the fall speed; in its own 150 frames that does no harm */
+        if (age[i] && height[i] == y)
+            GVAR(int16_t, o + 0x3E) = 0;
+        height[i] = y;
+        age[i]++;
+        if (GVAR(int16_t, o + 0x3E) > SHARD_FALLING)
+            let_go[i] = 1;
+    }
+    for (over = used - SMALL_BUDGET; over > 0; over--) {
+        int least = -1, size = 0;
+        for (i = 0; i < N_SMALL; i++) {
+            int sz = GVAR(uint8_t, G_SMALL + SMALL_SIZE * (uint32_t)i + 0xA);
+            if (age[i] && !let_go[i] && (least < 0 || sz < size || (sz == size && age[i] > age[least]))) {
+                least = i;
+                size = sz;
+            }
+        }
+        if (least < 0)
+            break;
+        let_go[least] = 1;
+    }
+    for (i = 0; i < N_SMALL; i++) {
+        uint32_t o = G_SMALL + SMALL_SIZE * (uint32_t)i;
+        if (!age[i] || let_go[i])
+            continue;
+        GVAR(uint8_t, o) |= 2;   /* (it may have been blinking) */
+        GVAR(uint8_t, o + 8) = 2;
+        GVAR(uint8_t, o + 0xB) = SHARD_FRAMES;
+    }
+}
+
 /* the top level of stat k of weapon w: the upgrades the cost table has a price for */
 static int top_level(int w, int k)
 {
@@ -414,5 +483,7 @@ void cheats_tick(void)
     }
     if (value(T_SPECIALS) || value(T_ENERGY))
         specials();
+    if (value(T_KEEP))
+        keep_shards();
     refractors();
 }
