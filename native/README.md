@@ -200,7 +200,8 @@ for comparisons.
 - `src/menu.c` in-game settings menu (F1 / Back + Start) and the Back pad chords
 - `src/hints.c` shortcut banner on the title screen
 - `src/quicksave.c` quick save (F6 / Back + RB)
-- `src/savepages.c` save pages (LB / RB on the save lists) and the quick saves' page
+- `src/savepages.c` save pages (LB / RB on the save lists), the quick saves' page and the autosave's
+- `src/autosave.c` autosave on the way through a door
 - `src/rshader.c` RetroArch shader presets through librashader.dll
 - `src/texreplace.c` HD texture replacement and dumping
 - `src/clipfix.c` exact texture coordinates where the near plane cuts models

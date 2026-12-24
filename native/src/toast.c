@@ -112,7 +112,7 @@ static double now_s(void)
     return (double)c.QuadPart / (double)g_qpf.QuadPart;
 }
 
-static void icon(int which, float cx, float cy, float s, uint32_t dark)
+void toast_icon(int which, float cx, float cy, float s, uint32_t dark)
 {
     const uint32_t W = 0xFFFFFFFF;
     if (which == TOAST_ICON_PAD) {   /* a controller */
@@ -197,7 +197,7 @@ static void draw(void *user, int sw, int sh)
         c[0] = c[1] = ui_col(ui_lerp_col(TONE_HI[tone], 0xFFFFFFFF, flash * 0.6f));
         c[2] = c[3] = ui_col(ui_lerp_col(TONE_LO[tone], 0xFFFFFFFF, flash * 0.6f));
         gfx_ui_quad(xy, c);
-        icon(ic, x + (ib - h * 0.3f) * 0.52f, y + h / 2, h * 0.48f, TONE_LO[tone]);
+        toast_icon(ic, x + (ib - h * 0.3f) * 0.52f, y + h / 2, h * 0.48f, TONE_LO[tone]);
     }
     ui_panel_edge(x, y, w, h, cut, u * 0.07f, COL_EDGE);
     {

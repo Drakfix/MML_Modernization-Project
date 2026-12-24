@@ -46,6 +46,7 @@
 #include "terrain.h"
 #include "fog.h"
 #include "lod.h"
+#include "autosave.h"
 #include "quicksave.h"
 #include "savepages.h"
 #include "recomp.h"
@@ -697,6 +698,7 @@ static void on_frame(regs_t *r)
     display_frame();
     widecull_frame();
     quicksave_frame();
+    autosave_frame();
     menu_frame();
     savepages_frame();
     hints_frame();
@@ -1060,6 +1062,8 @@ void mml_init(void)
      * (difficulty.c; installed either way, the menus turn it on and off) */
     difficulty_install(g_ini);
     savepages_install(g_game_dir);   /* LB / RB on the save lists: more pages */
+    savepages_load(g_ini);           /* [general] save_hints */
+    autosave_install(g_ini);         /* [general] autosave: saved on the way through a door */
     if (GetPrivateProfileIntA("debug", "quick_save", 1, g_ini)) {   /* on by default; =0 turns it off */
         quicksave_install();
     }
@@ -1111,6 +1115,7 @@ void mml_init(void)
                 fps_counter_install(GetPrivateProfileIntA("video", "show_fps", 0, g_ini));   /* [video] show_fps */
                 hints_install(g_ini);              /* shortcut card on the title screen */
                 savepages_draw_install();          /* the page bar on the save lists, under the menu */
+                autosave_draw_install();           /* the mark an autosave leaves */
                 menu_install(g_ini, g_home);   /* in-game options (F1 / Back + Start) */
             }
             /* [video] smooth_sky=1: background layers scroll sub-pixel smooth */

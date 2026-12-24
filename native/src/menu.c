@@ -58,6 +58,8 @@
 #include "ps1music.h"
 #include "voice_build.h"
 #include "volume.h"
+#include "autosave.h"
+#include "savepages.h"
 
 #define MAX_PRESETS 4096
 
@@ -141,6 +143,14 @@ static const choice CH_PROMPTS[] = { { "Auto", "controls.button_prompts=auto" },
                                      { "PlayStation 4", "controls.button_prompts=ps4" },
                                      { "PlayStation 5", "controls.button_prompts=ps5" },
                                      { "Nintendo Switch", "controls.button_prompts=switch" } };
+/* [general] autosave: the game saved on the way through a door (autosave.c) */
+static const choice CH_AUTOSAVE[] = { { "On", "general.autosave=1" }, { "Off", "general.autosave=0" } };
+#define AUTOSAVE_HELP "Saves as Mega Man goes through a door, up a ladder or out of an area, to a slot of its " \
+    "own on the Load Data screen (the Autosave tab). Your saves are never written over."
+/* [general] save_hints: the line on the save lists and the full quick saves' warning (savepages.c) */
+static const choice CH_SAVEHINTS[] = { { "On", "general.save_hints=1" }, { "Off", "general.save_hints=0" } };
+#define SAVEHINTS_HELP "The line under the page tabs on the Load and Save Data screens, and the warning when " \
+    "the quick saves are full. Off keeps the tabs and a plain Quick Saved notice."
 /* [general] all_difficulties: Easy, Normal and Hard on the title menu from the start (difficulty.c) */
 static const choice CH_DIFFS[] = { { "Off", "general.all_difficulties=0" }, { "On", "general.all_difficulties=1" } };
 /* [video] draw_distance: the level drawn to the horizon, or only a little past the distance fog (terrain.c) */
@@ -218,6 +228,8 @@ static const item g_game_items[] = {
     { 4, IT_SOUND_VOL, "Effects volume", "Sound effects: shots, jumps, enemies, machines, the forest's ambience." },
     { 4, IT_VOICE_VOL, "Voice volume", "The voice acting in cutscenes and conversations." },
     { 4, IT_TRANSITION, "Room transitions", TRANS_HELP },
+    { 4, IT_CHOICE, "Autosave (experimental)", AUTOSAVE_HELP, CH_AUTOSAVE, (int)(sizeof CH_AUTOSAVE / sizeof CH_AUTOSAVE[0]) },
+    { 4, IT_CHOICE, "Save hints", SAVEHINTS_HELP, CH_SAVEHINTS, (int)(sizeof CH_SAVEHINTS / sizeof CH_SAVEHINTS[0]) },
     { 4, IT_CHOICE, "All difficulties", "Easy, Normal and Hard on the title menu without clearing the game first. "
       "Saves aren't changed.", CH_DIFFS, (int)(sizeof CH_DIFFS / sizeof CH_DIFFS[0]) },
     { 4, IT_CHEATS, "Cheat menu", CHEATS_HELP },
@@ -369,6 +381,8 @@ static const item g_start_items[] = {
       "ladder, into a building. Original keeps the 1997 timing, made to hide loading from the disc. 2x to 8x play "
       "the wipe, the black screen and the room setup that many times faster; the game itself never runs faster "
       "than normal." },
+    { PAGE_FILES, IT_CHOICE, "Autosave (experimental)", AUTOSAVE_HELP, CH_AUTOSAVE, NCH(CH_AUTOSAVE) },
+    { PAGE_FILES, IT_CHOICE, "Save hints", SAVEHINTS_HELP, CH_SAVEHINTS, NCH(CH_SAVEHINTS) },
     { PAGE_FILES, IT_CHOICE, "All difficulties", "Offers Easy, Normal and Hard on the title menu from the start: "
       "pick one there before NEW GAME. In the original, clearing the game adds the difficulty choice with Hard, "
       "and clearing it on Hard or in under three hours adds Easy. The difficulty plays exactly as an unlocked "
@@ -930,6 +944,8 @@ static void choice_write(const item *it, int c)
         ini_str(sec, key, val);
     pad_prompts_load(M.ini);   /* (button prompts: the new names show at once) */
     difficulty_load(M.ini);    /* (all difficulties: the title menu follows at once) */
+    autosave_load(M.ini);      /* (autosave: from the next door) */
+    savepages_load(M.ini);     /* (save hints: at once) */
     terrain_draw_distance_load(M.ini);   /* (draw distance: from the next frame) */
     touch_load(M.ini);                   /* (touch controls: shown or hidden at once) */
     controls_skates(GetPrivateProfileIntA("controls", "skates_speed", 130, M.ini),   /* (skates speed: at once) */

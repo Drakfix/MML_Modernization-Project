@@ -27,7 +27,6 @@
 #define G_FN_SAVE_GATHER GA(0x42AE02u)
 #define G_FN_SAVE_SEAL   GA(0x42B162u)
 #define G_SAVE_BLOCK     0x75164Cu
-#define G_SAVE_SIZE      0x1F00u
 #define G_SAVE_SLOT      0x55CD04u   /* byte: slot picked in the save menu, 0..9 */
 
 #define QUICK_KEY  VK_F6
@@ -58,23 +57,35 @@ static void call_watcom0(uintptr_t fn)
 #endif
 }
 
-static void quick_save(void)
+const void *quicksave_gather(void)
 {
     volatile uint8_t *slot = (volatile uint8_t *)GUEST(G_SAVE_SLOT);
-    const uint8_t *block = (const uint8_t *)GUEST(G_SAVE_BLOCK);
     uint8_t old_slot = *slot;
 
     *slot = 0;
     call_watcom0(G_FN_SAVE_GATHER);
     call_watcom0(G_FN_SAVE_SEAL);
     *slot = old_slot;
-    if (!savepages_add_quick(block, G_SAVE_SIZE)) {
+    return (const void *)GUEST(G_SAVE_BLOCK);
+}
+
+static void quick_save(void)
+{
+    int got = savepages_add_quick(quicksave_gather(), SAVE_BLOCK_SIZE);
+    if (got == QUICK_FAILED) {
         log_printf("quicksave: could not write the save");
         toast_post(TOAST_ICON_WARN, TOAST_BAD, "SAVE FAILED", NULL, "Couldn't write the save file (see mml.log)");
         return;
     }
-    log_printf("quicksave: saved");
-    toast_post(TOAST_ICON_SAVE, TOAST_GOOD, "QUICK SAVED", NULL, "Load it from the Quick Saves tab");
+    log_printf("quicksave: saved%s", got == QUICK_REPLACED ? " over the oldest" : "");
+    if (!savepages_hints())
+        toast_post(TOAST_ICON_SAVE, TOAST_GOOD, "QUICK SAVED", NULL, NULL);
+    else if (got == QUICK_ADDED)
+        toast_post(TOAST_ICON_SAVE, TOAST_GOOD, "QUICK SAVED", NULL, "Load it from the Quick Saves tab");
+    else   /* all ten are taken: said as the last one fills, before anything goes */
+        toast_post(TOAST_ICON_WARN, TOAST_BAD, "QUICK SAVED", NULL,
+                   got == QUICK_FILLED ? "Quick saves are full. The next one replaces the oldest"
+                                       : "Quick saves are full. The oldest one was replaced");
 }
 
 void quicksave_install(void)

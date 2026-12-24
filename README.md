@@ -200,6 +200,7 @@ https://github.com/user-attachments/assets/fb09b2bd-8df2-4b71-be05-b0ba29e5be6a
 - **In-game settings menu** (F1, or Back + Start). Changes apply instantly.
 - **Save pages:** nine pages of ten saves. LB / RB change the page on the Load and Save screens.
 - **Quick save** (F6, or Back + RB) to a page of its own, which keeps the last ten.
+- **Autosave (experimental)** on the way through doors, to a slot of its own. It can be turned off.
 - **Separate volumes** for music, sound effects and voices. Music can go up to 400% for the quiet
   tracks some audio mods use, without distorting.
 - **Continuous music:** going into an area with the same track, such as a shop, keeps it playing.
@@ -565,7 +566,7 @@ On the boat rides Roll steers, and Mega Man only turns, aims and shoots. With mo
 With **Aim button** set to free aim (as in the Shooter style), the button always zooms and never
 locks on. The crosshair appears while zoomed and with each shot.
 
-### Save pages and quick save
+### Save pages, quick save and autosave
 
 | On the Load Data and Save Data screens | Action |
 | --- | --- |
@@ -574,10 +575,21 @@ locks on. The crosshair appears while zoomed and with each shot.
 
 - There are nine pages of ten saves. Page 1 holds the game's own saves.
 - Quick saves have their own page on the load screen. The newest is first, and the last ten are kept.
+- A warning appears when all ten are used, and each time a new one replaces the oldest.
+- **Save hints** (start menu **Game** page and in-game menu) turns off the hint line and the warning.
+- The autosave has its own page on the load screen.
 - A row of tabs under the list shows which pages hold saves, and a line explains what to press.
 - The load screen skips empty pages.
-- Both screens open on the numbered page you used last. Quick saving does not change it.
+- Both screens open on the numbered page you used last. Quick saving and autosaving do not change it.
 - Quick save only works while you are in control of Mega Man.
+
+| Autosave (experimental) | |
+| --- | --- |
+| When | As Mega Man goes through a door, up a ladder or out of an area |
+| What it holds | The game as it was just before, so loading puts you in front of the door |
+| Cutscenes | Room changes made by cutscenes do not save |
+| Slots | One, written over each time. Your own saves are never touched |
+| Setting | **Autosave (experimental)** on the start menu's **Game** page and in the in-game menu (on by default) |
 
 </details>
 
