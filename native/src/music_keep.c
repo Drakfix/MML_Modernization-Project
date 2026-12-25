@@ -293,6 +293,14 @@ static void on_play_at(regs_t *r)
     r->eax = g_no_sound;
 }
 
+/* The songs that play once: the game's own code starts them with bit 16 set (a part that doesn't loop), and
+ * 1E to 20, which only the scripts name, are copies of 1A to 1C (a minigame lost, won, won with a record). */
+static int plays_once(uint32_t track)
+{
+    return track == 0x05u || track == 0x15u || (track >= 0x1Au && track <= 0x1Cu) ||
+           (track >= 0x1Eu && track <= 0x20u) || (track >= 0x22u && track <= 0x24u) || track == 0x3Du;
+}
+
 static void on_play_music(regs_t *r)
 {
     uint32_t id = r->eax;
@@ -303,9 +311,10 @@ static void on_play_music(regs_t *r)
      * FUN_004D89E4 with the bare track number, and the music bit (31) never gets set, so the call is
      * taken for the sound bank entry (id - 0x80, below the table) and plays nothing: the boss theme
      * of the three Blumebears (MUSIC04) never started, the cutscene's carried on through the fight.
-     * No sound has an ID below 0x80, so such a call is a track number. */
+     * No sound has an ID below 0x80, so such a call is a track number. A jingle has to play once: the
+     * script then waits for the music to end, and one that loops leaves the race minigame stuck (#63). */
     if (id < 0x3Eu && g_fix_text_music) {   /* (MUSIC00..MUSIC3D) */
-        id |= 0x80000000u;
+        id |= plays_once(id) ? 0x80010000u : 0x80000000u;
         r->eax = id;
         if (g_log)
             log_printf("bgm: message script asks for track %u, %s", id & 0xFFFFu, track_name(id));
