@@ -262,6 +262,9 @@ static const choice CH_ENGINE[] = { { "Original (32-bit)", "general.engine=class
                                     { "Recompiled (64-bit)", "general.engine=standalone" } };
 static const choice CH_INTRO[] = { { "Play", "general.intro=play" }, { "Skip", "general.intro=skip" } };
 static const choice CH_NAMES[] = { { "US", "general.names=us" }, { "Japanese", "general.names=japanese" } };
+/* [general] animal_reactions, magazine: what the US release changed (animals.c, datafix.c) */
+static const choice CH_ANIMALS[] = { { "US", "general.animal_reactions=0" }, { "Japanese", "general.animal_reactions=1" } };
+static const choice CH_MAGAZINE[] = { { "US", "general.magazine=us" }, { "Japanese", "general.magazine=japanese" } };
 static const choice CH_STARTMENU[] = { { "Show", "general.start_menu=1" }, { "Skip", "general.start_menu=0" } };
 /* [general] music_continue: an area with the same track keeps it playing (music_keep.c) */
 static const choice CH_MUSICCONT[] = { { "On", "general.music_continue=1" }, { "Off", "general.music_continue=0" } };
@@ -343,6 +346,13 @@ static const item g_start_items[] = {
       "(Rockman in Trigger's and Juno's titles), the Rock Buster, the Kobun for the Servbots, Digouters for "
       "Diggers, Reaverbirds for Reaverbots, deflectors for refractors and the Great Legacy for the Mother Lode. "
       "The lines stay the US script's. Experimental.", CH_NAMES, NCH(CH_NAMES) },
+    { PAGE_FILES, IT_SECTION, "Original content" },
+    { PAGE_FILES, IT_CHOICE, "Animal reactions", "How animals react in the US version. US: cats, birds and Paprika "
+      "can't be hit. Japanese: they can, as in the original Japanese release, and people think less of Mega Man for "
+      "it.", CH_ANIMALS, NCH(CH_ANIMALS) },
+    { PAGE_FILES, IT_CHOICE, "Magazine", "The magazine Mega Man can find in the US version. US: a comic book. "
+      "Japanese: the adult magazine of the original Japanese release, taken from your imported Rockman DASH. Its "
+      "name in the text stays the US script's.", CH_MAGAZINE, NCH(CH_MAGAZINE) },
     { PAGE_FILES, IT_SECTION, "Audio" },
     { PAGE_FILES, IT_GF_MUSIC, "Music", "The soundtrack: the PC release's own files, or the PlayStation version's songs in "
       "higher quality. " OK_KEY " makes them from the disc image of your own US PlayStation copy (about 400 MB, once), then "
@@ -1899,7 +1909,8 @@ static int page_list(int page, int *list)
         if (g_items[i].page == page && (!g_items[i].plat || (g_items[i].plat & PL_HERE)) &&
             !(M.start && !update_can() &&   /* (RecompLauncher updates the app: only the version stays) */
               (g_items[i].kind == IT_UP_ACTION || g_items[i].kind == IT_UP_LATEST ||
-               (g_items[i].kind == IT_CHOICE && g_items[i].ch == CH_UPDATES)))) {
+               (g_items[i].kind == IT_CHOICE && g_items[i].ch == CH_UPDATES))) &&
+            !(g_items[i].kind == IT_CHOICE && g_items[i].ch == CH_MAGAZINE && !M.gf_ready[1])) {   /* (its art comes from there) */
             if (list)
                 list[n] = i;
             n++;

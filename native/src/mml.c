@@ -23,6 +23,7 @@
 #include "ambience.h"
 #include "apicensus.h"
 #include "anim_blend.h"
+#include "animals.h"
 #include "shotfx.h"
 #include "cheats.h"
 #include "controls.h"
@@ -33,6 +34,7 @@
 #include "intro_video.h"
 #include "homing.h"
 #include "lockon.h"
+#include "datafix.h"
 #include "ddshim.h"
 #include "display.h"
 #include "game.h"
@@ -1008,6 +1010,13 @@ void mml_init(void)
         char nm[16];
         ini_string("general", "names", "us", nm, sizeof nm);
         names_install(_stricmp(nm, "japanese") == 0);
+    }
+    animals_install(GetPrivateProfileIntA("general", "animal_reactions", 0, g_ini));   /* as in the JP release */
+    {   /* the magazine's original art, from the player's Japanese version */
+        char mg[16], jp[MAX_PATH];
+        ini_string("general", "magazine", "us", mg, sizeof mg);
+        _snprintf_s(jp, sizeof jp, _TRUNCATE, "%s\\%s", g_game_dir, GAMEFILES_JP_DIR);
+        datafix_magazine(addr_game == GAME_US && _stricmp(mg, "japanese") == 0 ? jp : NULL);
     }
     if (addr_game == GAME_US) {   /* (both are keyed by the US voice banks) */
         char v[16];

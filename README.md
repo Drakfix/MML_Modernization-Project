@@ -255,6 +255,10 @@ https://github.com/user-attachments/assets/fb09b2bd-8df2-4b71-be05-b0ba29e5be6a
   DASH.
 - **Localization names** (US version, experimental): the original Japanese release's names (Rock,
   the Kobun, Digouters, Reaverbirds and more) in the US text and subtitles.
+- **Animal reactions** (US version): cats, birds and Paprika react to being hit, as in the original
+  Japanese release.
+- **Magazine** (US version): the original magazine instead of the comic book, read from your own copy
+  of Rockman DASH.
 
 The subtitles and the Japanese voices have not been checked through the whole game yet.
 
@@ -624,7 +628,7 @@ list. To return to it from the game, hold Back (or F2) on the title screen.
 
 | Page | Settings |
 |------|----------|
-| Game | Version to play, game import, English subtitles, voice language, localization names, music, effects and voice volume, continuous music, start menu at launch, intro video, title screen hints, room transitions, all difficulties, cheat menu, updates |
+| Game | Version to play, game import, English subtitles, voice language, localization names, animal reactions, magazine, music, effects and voice volume, continuous music, start menu at launch, intro video, title screen hints, room transitions, all difficulties, cheat menu, updates |
 | Display | Graphics API, display mode, render resolution, aspect ratio, frame rate, FPS counter, V-Sync, executable |
 | Graphics | Anti-aliasing, texture filtering, upscaling filter, shader preset and input resolution, fog distance, draw distance, level of detail, texture replacement, animation blending, HUD size |
 | Controls | Control scheme, modern controls on launch, input API, confirm button (Rockman DASH), button prompts, touch controls and opacity, camera sensitivity and inversion, stick dead zone, light stick tilt, dodge roll speed, Jet Skates speed, mouse sensitivity |

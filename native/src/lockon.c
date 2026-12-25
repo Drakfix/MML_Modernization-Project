@@ -33,6 +33,7 @@
 #include "guest.h"
 #include "homing.h"
 #include "hook.h"
+#include "animals.h"
 #include "lockon.h"
 #include "log.h"
 #include "mml.h"
@@ -351,6 +352,7 @@ static void on_target_store(regs_t *r)
     int k = -1, sw;
     if (hit_active())
         hit_scan();
+    animals_frame();  /* (their hit volumes, before the checks) */
     homing_frame();   /* (the shots this frame were just spawned) */
     debug_buster();
     cheats_tick();   /* (before debug_damage: it sets which of its switches are on) */
