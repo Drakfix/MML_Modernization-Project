@@ -136,13 +136,23 @@ float ui_cap_width(float h, const char *label)
     return w < h ? h : w;
 }
 
+#define CAP_STEPS 12   /* of each round end */
+
 /* a rounded cap with a button's or key's name, from x to x + its width (returned) */
 float ui_cap(float x, float cy, float h, const char *label, uint32_t fill, uint32_t ink)
 {
     float tw = gfx_ui_font_width(UI_FONT_BODY, label, 0.58f), w = ui_cap_width(h, label), r = h / 2;
-    gfx_ui_rect(x + r, cy - r, w - 2 * r, h, ui_col(fill));
-    gfx_ui_circle(x + r, cy, r, ui_col(fill));
-    gfx_ui_circle(x + w - r, cy, r, ui_col(fill));
+    float xy[4 * (CAP_STEPS + 1)];
+    int i;
+    /* one shape, nothing drawn twice: a faded cap stays even (two discs over a bar showed through) */
+    for (i = 0; i <= CAP_STEPS; i++) {
+        float t = 3.14159265f * i / CAP_STEPS, s = sinf(t) * r, c = cosf(t) * r;
+        xy[2 * i] = x + w - r + s;
+        xy[2 * i + 1] = cy - c;
+        xy[2 * (CAP_STEPS + 1 + i)] = x + r - s;
+        xy[2 * (CAP_STEPS + 1 + i) + 1] = cy + c;
+    }
+    gfx_ui_poly(xy, 2 * (CAP_STEPS + 1), ui_col(fill));
     ui_text(x + (w - tw) / 2, cy - gfx_ui_font_line(UI_FONT_BODY, 0.58f) / 2, label, ink, 0.58f);
     return w;
 }

@@ -7,8 +7,12 @@
  *   2  wait; Yes = the game's reset, back to the title
  *   >3 nothing
  *
- * Here: messages 0xEB, 0xED and 0xEE are lent for the time of the choice (ours has three lines
- * and a help line each) and given back as soon as it is answered. "Load game" runs the game's
+ * Here: messages 0xEB, 0xED and 0xEE are lent for as long as the choice is on screen (ours has
+ * three lines and a help line each). The help line is looked up in that table again on every drawn
+ * frame (opcode D2, box 2): given back under a choice still showing, box 2 gets another message
+ * than the one it is reading, never reaches its end and reads on until the game crashes. So they
+ * are given back before "Reset game" and "Load game" (both replace the choice at once), and after
+ * "Resume game" only once its box is gone. "Load game" runs the game's
  * own memory card menu (FUN_004A86B8, as the title screen does, so the save pages are there too)
  * in a step of our own, over the paused game. Cancelled, the choice comes back and nothing has
  * changed. A file loaded, we take the menu's own path through "Reset game: Yes", and on the
@@ -64,6 +68,7 @@
 #define BLOCK_BYTES 0x1F00u
 
 #define G_PAUSE_PAGE 0x55DCD4u   /* u8: the pause screen's page; 1 = the Start menu's items list */
+#define PAGE_RESET   7u          /* ...7 = this menu */
 #define G_BOX0       0x55B99Cu   /* the first message box: +0 flags (bit 31: up), +0x48 its script */
 #define G_LIST_TEXT  0x52FD85u   /* u32: the items list's script */
 
@@ -143,7 +148,7 @@ static int build(void)
                                        0x70, 0x7E };
     static const uint8_t item0[] = { 0x92, 0x00, 0x01, 0xE9 }, item1[] = { 0x92, 0x11, 0x02, 0xE9 },
                          item2[] = { 0x92, 0x22, 0x12, 0xE9 };   /* (up and down neighbours, line) */
-    static const uint8_t end[] = { 0x86, 0x01, 0x00, 0x91 };
+    static const uint8_t end[] = { 0x86, 0x01, 0x00, 0x91 };   /* a script's ending */
     const volatile uint32_t *table = (const volatile uint32_t *)GUEST(GA(G_MESSAGES));
     const uint8_t *src = (const uint8_t *)GUEST(table[MSG_CHOICE]);
     const uint8_t *help = (const uint8_t *)GUEST(table[MSG_HELP1]);
@@ -151,7 +156,8 @@ static int build(void)
     uint8_t *out;
     size_t n, n0, n1;
 
-    /* 9D 86 00 00  88 x y w h  8F 02 04 | 92 00 01 E9 text 82 | 92 11 01 E9 text | D2 02 EC 93 81 ... */
+    /* 9D 86 00 00  88 x y w h  8F 02 04 | 92 00 01 E9 text 82 | 92 11 01 E9 text | D2 02 EC 93 81
+       | FF FF (where each choice continues: one byte a line, FF = straight on) | 86 01 00 91 */
     if (src[0] != 0x9D || src[4] != 0x88 || src[10] != 2 || src[14] != 0x92 || src[17] != 0xE9 || help[14] != 0x9C)
         return 0;
     t0 = src + 18;
@@ -161,7 +167,8 @@ static int build(void)
     t1 = t0 + n0 + 5;
     n1 = text_len(t1);
     tail = t1 + n1;
-    if (!n1 || tail[0] != 0xD2 || tail[3] != 0x93 || tail[4] != 0x81)
+    if (!n1 || tail[0] != 0xD2 || tail[3] != 0x93 || tail[4] != 0x81 || tail[5] != 0xFF || tail[6] != 0xFF ||
+        memcmp(tail + 7, end, sizeof end))
         return 0;
 
     if (!g_choice) {
@@ -188,6 +195,9 @@ static int build(void)
     memcpy(out + n, t1, n1), n += n1;
     memcpy(out + n, tail, 7);   /* D2 02 EC 93 81 FF FF */
     out[n + 4] = 0x82;          /* (93 8x: the line the cursor starts on: still "Resume game") */
+    n += 7;
+    out[n++] = 0xFF;            /* the third line's byte; without it, and the ending, choosing it */
+    memcpy(out + n, end, sizeof end);   /* (B does too) ran on into whatever lay after */
 
     out = (uint8_t *)GUEST(g_help_load);
     memcpy(out, help, 17);      /* the box, its font, the text's place */
@@ -248,6 +258,8 @@ static void on_pause_step(regs_t *r)
         int was_lent = g_lent;
         if (!(GVAR(uint8_t, G_DONE) & 0x40))
             return;
+        if (GVAR(uint8_t, G_CHOICE) == 2)
+            return;    /* Resume (B picks it too): still drawn, loadgame_frame gives back */
         give_back();   /* (before the game reads "OK to reset?") */
         if (!was_lent || GVAR(uint8_t, G_CHOICE) != 1)
             return;
@@ -303,7 +315,12 @@ static void on_title_first(regs_t *r)
 void loadgame_frame(void)
 {
     char name[32];
-    int show = savepages_hints() && GVAR(uint8_t, G_PAUSE_PAGE) == 1 && (GVAR(uint32_t, G_BOX0) & 0x80000000u) &&
+    int show;
+    /* after Resume: the messages go back once the choice is no longer on screen */
+    if (g_lent && GVAR(uint8_t, G_PAUSE_PAGE) != PAGE_RESET &&
+        (!(GVAR(uint32_t, G_BOX0) & 0x80000000u) || GVAR(uint32_t, G_BOX0 + 0x48) != g_choice))
+        give_back();
+    show = savepages_hints() && GVAR(uint8_t, G_PAUSE_PAGE) == 1 && (GVAR(uint32_t, G_BOX0) & 0x80000000u) &&
                GVAR(uint32_t, G_BOX0 + 0x48) == GVAR(uint32_t, GA(G_LIST_TEXT));
     if (show && !g_show)
         _snprintf_s(g_key, sizeof g_key, _TRUNCATE, "%s",
