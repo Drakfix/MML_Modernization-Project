@@ -20,6 +20,9 @@
  * The lists open on the numbered page last used (DASH_PAGE.txt keeps it): quick saving, or loading
  * a quick save or the autosave, doesn't move them.
  *
+ * Each line that holds a save gets a badge with the difficulty it is played on, and before it a tag
+ * if cheats were used in it (read from the files: the headers the game keeps don't reach that far).
+ *
  * The menu is one fixed structure (FUN_004A86B8 runs it from 0x55CCF0):
  *   +0  u16  1 while it runs        +4  u8  1 Save Data, 2 Load Data
  *   +5  u8   0 the list, 1 "no data"  +6  u8  the list's state: 1 = waiting for a choice */
@@ -70,6 +73,15 @@ static volatile int g_bar, g_bar_page = 1, g_bar_mode;     /* for the draw side 
 static volatile unsigned g_bar_used;
 static int g_full;                   /* all ten quick saves are taken (looked up with g_used) */
 static volatile int g_bar_full;
+static volatile int8_t g_diff[SLOTS];     /* the lines' difficulties (looked up with g_used), -1 none */
+static volatile int8_t g_cheats[SLOTS];   /* ... and whether cheats were used in their saves */
+static volatile int g_cursor;             /* the cursor's line */
+static volatile int g_win_x, g_win_y;     /* the list's window, in the game's 320x240 */
+
+/* in a save file, as FUN_0042AE02 gathers it */
+#define SAVE_BYTES   0x1F00
+#define SAVE_DIFF    0x19F    /* the game's difficulty (difficulty.c, G_DIFF): 0 Easy, 1 Normal, 2 Hard */
+#define SAVE_CHEATS  0x1CB8   /* "CH" once cheats were used in this game (cheats.c, G_SAVE_CHEATS) */
 
 static char page_char(int page)
 {
@@ -156,6 +168,29 @@ static void recall(void)
     set_page(page_used(page) ? page : first_used());
 }
 
+/* the badges of the page's lines, from its files */
+static void read_badges(void)
+{
+    int i;
+    for (i = 0; i < SLOTS; i++) {
+        uint8_t save[SAVE_BYTES];
+        char path[MAX_PATH];
+        FILE *f;
+        size_t got;
+        g_diff[i] = -1;
+        g_cheats[i] = 0;
+        slot_path(path, sizeof path, g_page, i);
+        if (((const uint8_t *)GUEST(G_SLOT_HEADER(i)))[0x109] || fopen_s(&f, path, "rb") != 0)
+            continue;   /* (the game couldn't read it, or there is none) */
+        got = fread(save, 1, sizeof save, f);
+        fclose(f);
+        if (got != sizeof save || save[SAVE_DIFF] > 2)
+            continue;
+        g_diff[i] = (int8_t)save[SAVE_DIFF];
+        g_cheats[i] = save[SAVE_CHEATS] == 'C' && save[SAVE_CHEATS + 1] == 'H';
+    }
+}
+
 static unsigned used_pages(void)
 {
     unsigned used = 0;
@@ -184,6 +219,7 @@ static int neighbour(int page, int dir, int mode, unsigned used)
 /* back to the menu's first state: the game reads the ten headers of the new names */
 static void reopen(void)
 {
+    g_bar = 0;   /* (what was looked up for the page, its badges above all, is looked up again) */
     GVAR(uint8_t, G_MENU + 5) = 0;
     GVAR(uint8_t, G_MENU + 6) = 0;
 }
@@ -281,7 +317,11 @@ void savepages_frame(void)
     if (!g_bar) {
         g_used = used_pages();
         g_full = slot_used(QUICK, SLOTS - 1);
+        read_badges();
     }
+    g_cursor = GVAR(uint8_t, G_BOX1 + 0x71);
+    g_win_x = GVAR(int16_t, G_BOX1 + 8);
+    g_win_y = GVAR(int16_t, G_BOX1 + 10);
     g_bar_page = g_page;
     g_bar_mode = mode;
     g_bar_used = g_used;
@@ -428,6 +468,41 @@ static void tab(float x, float y, float w, float h, float u, const char *label, 
     gfx_ui_font_text(UI_FONT_DISPLAY, floorf(tx + 0.5f), floorf(ty + 0.5f), label, ui_col(ink), ui_col(ink), ts);
 }
 
+/* The difficulty badges and the cheats tags, on the list's lines just before the play time: over the
+ * game's 640x480 picture in the middle of the window, where the US and Japanese lists lay their
+ * lines out alike. */
+static void draw_badges(int sw, int sh)
+{
+    static const struct { const char *name; uint32_t top, bottom, ink; } LOOK[] = {
+        { "EASY", 0xFF7BC454, 0xFF4C9438, COL_NAVY },
+        { "NORMAL", COL_BLUE, COL_BLUE_DARK, COL_TEXT },
+        { "HARD", COL_YELLOW_LO, 0xFFE8701A, COL_NAVY },
+    };
+    static const char CHEATS[] = "CHEATS";
+    float s = (float)sh / 480.0f, h, w, cw, ts, u, x, y;
+    int i, d;
+    if (s > (float)sw / 640.0f)
+        s = (float)sw / 640.0f;
+    u = gfx_ui_line(1.0f);
+    h = floorf(17.0f * s + 0.5f);             /* a line of the list is 24 */
+    ts = 0.5f * h / (u * 0.95f);              /* the lettering of the page tabs, at this height */
+    w = floorf(gfx_ui_font_width(UI_FONT_DISPLAY, LOOK[1].name, ts) + h * 0.5f);
+    cw = floorf(gfx_ui_font_width(UI_FONT_DISPLAY, CHEATS, ts) + h * 0.5f);
+    x = floorf(((float)sw - 640.0f * s) / 2 + (2.0f * (float)g_win_x + 352.0f) * s - w);
+    for (i = 0; i < SLOTS; i++) {
+        d = g_diff[i];
+        if (d < 0)
+            continue;
+        y = 2.0f * (float)g_win_y + 14.0f + 24.0f * (float)i;   /* the line's middle */
+        y = floorf(((float)sh - 480.0f * s) / 2 + y * s - h / 2);
+        ui_alpha = i == g_cursor ? 1.0f : 0.6f;   /* (the game dims the other lines too) */
+        tab(x, y, w, h, h / 0.95f, LOOK[d].name, ts, LOOK[d].top, LOOK[d].bottom, LOOK[d].ink);
+        if (g_cheats[i])
+            tab(x - cw - floorf(2.0f * s), y, cw, h, h / 0.95f, CHEATS, ts, COL_TEXT, COL_DIM, COL_NAVY);
+    }
+    ui_alpha = 1;
+}
+
 /* under the list: every page as a tab between the two buttons, and the hint line */
 static void draw(void *user, int sw, int sh)
 {
@@ -440,6 +515,7 @@ static void draw(void *user, int sw, int sh)
     (void)user;
     if (!g_bar || menu_blocks_input())
         return;
+    draw_badges(sw, sh);
     u = gfx_ui_line(1.0f);
     ch = u * 0.66f;
     gap = u * 0.45f;
