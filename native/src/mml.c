@@ -29,6 +29,7 @@
 #include "controls.h"
 #include "crosshair.h"
 #include "difficulty.h"
+#include "loadgame.h"
 #include "input.h"
 #include "hints.h"
 #include "intro_video.h"
@@ -1070,6 +1071,8 @@ void mml_init(void)
     /* [general] all_difficulties=1: Easy, Normal and Hard on the title menu without a cleared save
      * (difficulty.c; installed either way, the menus turn it on and off) */
     difficulty_install(g_ini);
+    /* "Load game" in the menu Start then Select opens (loadgame.c) */
+    loadgame_install();
     savepages_install(g_game_dir);   /* LB / RB on the save lists: more pages */
     savepages_load(g_ini);           /* [general] save_hints */
     autosave_install(g_ini);         /* [general] autosave: saved on the way through a door */

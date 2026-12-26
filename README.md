@@ -603,6 +603,7 @@ locks on. The crosshair appears while zoomed and with each shot.
 - **Save hints** (start menu **Game** page and in-game menu) turns off the hint line and the warning.
 - The autosave has its own page on the load screen.
 - Each save shows its difficulty, and a **Cheats** tag if cheats were used in it.
+- **Load game** is in the Reset / Resume menu (Start, then Select), so loading a save does not need the title screen.
 - A row of tabs under the list shows which pages hold saves, and a line explains what to press.
 - The load screen skips empty pages.
 - Both screens open on the numbered page you used last. Quick saving and autosaving do not change it.
