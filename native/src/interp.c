@@ -45,6 +45,8 @@ typedef struct {
     interp_vec3 prev;      /* same vertex one frame earlier (filled in at frame end) */
     int has_prev;
     int next_in_cell;      /* grid chain of vertices that have a previous position */
+    int is_shadow;         /* a drop shadow's corner: no identity, its previous position comes from
+                            * its shadow (link_shadows) */
     unsigned inst;         /* its model copy (index into the frame's copies), NO_INST if past the budget */
 } vrec;
 #define NO_INST 0xFFFFFFFFu
@@ -78,6 +80,20 @@ typedef struct {
     uint32_t is_static;
 } sslot;
 
+/* A drop shadow: a flat quad the game builds around a point under its owner. The owner's nearest
+ * vertices are no guide to its motion: they are the feet, and a running foot stands still or moves
+ * at twice the body's speed. The centre moves with the body, so a shadow is followed by it. */
+#define MAX_SHADOWS 64u            /* the game's own list holds as many */
+#define SHADOW_MAX_MOVE 400.0f     /* farther than this in a game frame it is another one */
+typedef struct {
+    unsigned first;        /* its corners: four records in a row */
+    interp_vec3 cam, world;   /* the centre */
+    float radius;          /* centre to corner */
+    interp_vec3 vel;       /* the centre's move into this frame */
+    int vel_space;         /* 0 unknown, VEL_CAM, VEL_WORLD */
+    int taken;             /* already the previous self of a shadow */
+} shadow_rec;
+
 typedef struct {
     vrec *recs;
     unsigned count, ndyn;              /* records; model (not static) ones among them */
@@ -95,6 +111,8 @@ typedef struct {
     unsigned *inst_vel_n;
     unsigned char *inst_vel_space;     /* 0 unknown, VEL_CAM camera space, VEL_WORLD world */
     unsigned ninst;
+    shadow_rec shadows[MAX_SHADOWS];
+    unsigned nshadows;
 } frame_set;
 enum { VEL_CAM = 1, VEL_WORLD = 2 };
 
@@ -303,6 +321,7 @@ void interp_vertex(uint32_t site, const int16_t model[3], const float cam[3], co
     f->recs[f->count].sy = sy;
     f->recs[f->count].has_prev = 0;
     f->recs[f->count].is_static = 0;
+    f->recs[f->count].is_shadow = 0;
     f->recs[f->count].inst = (f->ninst && f->inst_site[f->ninst - 1] == site && f->inst_org[f->ninst - 1].x == org[0] &&
                               f->inst_org[f->ninst - 1].y == org[1] && f->inst_org[f->ninst - 1].z == org[2])
                                  ? f->ninst - 1 : NO_INST;
@@ -337,11 +356,57 @@ void interp_vertex_static(const float cam[3], float sx, float sy)
     r->sy = sy;
     r->has_prev = 0;
     r->is_static = 1;
+    r->is_shadow = 0;
     r->has_world = 0;
     r->rematched = 0;
     r->next_in_cell = -1;
     r->inst = NO_INST;
     f->count++;
+}
+
+void interp_shadow_corner(int corner, const float cam[3], float sx, float sy)
+{
+    static struct { interp_vec3 cam; float sx, sy; } c[4];
+    static int have;               /* corners in so far, one bit each */
+    frame_set *f;
+    shadow_rec *s;
+    float dx, dy, dz;
+    int k;
+    if (!g_ready)
+        setup();
+    if (corner == 0)
+        have = 0;
+    have |= 1 << corner;
+    c[corner].cam.x = cam[0];
+    c[corner].cam.y = cam[1];
+    c[corner].cam.z = cam[2];
+    c[corner].sx = sx;
+    c[corner].sy = sy;
+    f = &g_sets[g_build];
+    if (corner != 3 || have != 15 || f->nshadows >= MAX_SHADOWS || f->count + 4 > MAX_VERTS)
+        return;
+    have = 0;
+    s = &f->shadows[f->nshadows++];
+    s->first = f->count;
+    s->cam.x = (c[0].cam.x + c[1].cam.x + c[2].cam.x + c[3].cam.x) * 0.25f;
+    s->cam.y = (c[0].cam.y + c[1].cam.y + c[2].cam.y + c[3].cam.y) * 0.25f;
+    s->cam.z = (c[0].cam.z + c[1].cam.z + c[2].cam.z + c[3].cam.z) * 0.25f;
+    dx = c[0].cam.x - s->cam.x;
+    dy = c[0].cam.y - s->cam.y;
+    dz = c[0].cam.z - s->cam.z;
+    s->radius = sqrtf(dx * dx + dy * dy + dz * dz);
+    s->vel_space = 0;
+    s->taken = 0;
+    for (k = 0; k < 4; k++) {
+        vrec *r = &f->recs[f->count++];
+        memset(r, 0, sizeof *r);
+        r->cam = c[k].cam;
+        r->sx = c[k].sx;
+        r->sy = c[k].sy;
+        r->is_shadow = 1;
+        r->next_in_cell = -1;
+        r->inst = NO_INST;
+    }
 }
 
 static int grid_cell(float sx, float sy)
@@ -441,6 +506,81 @@ static float prev_instance(const frame_set *p, uint32_t site, const interp_vec3 
     return best;
 }
 
+/* give every drop shadow's corners their previous positions: the nearest pairs of centres first
+ * (one carried on by its motion when that's nearer), each shadow of the last frame used once. The
+ * corners keep their place around the centre, scaled when the shadow grew or shrank (a jump). One
+ * with no previous self has just appeared and moves with the camera only. */
+static void link_shadows(frame_set *c, frame_set *p)
+{
+    int from[MAX_SHADOWS], world;
+    unsigned i, j, k;
+    if (!p)
+        return;
+    world = c->cam.valid && p->cam.valid;
+    for (i = 0; i < c->nshadows; i++) {
+        from[i] = -1;
+        if (c->cam.valid)
+            to_world(&c->cam, &c->shadows[i].cam, &c->shadows[i].world);
+    }
+    for (;;) {
+        float best = SHADOW_MAX_MOVE * SHADOW_MAX_MOVE;
+        int bi = -1, bj = -1;
+        for (i = 0; i < c->nshadows; i++) {
+            if (from[i] >= 0)
+                continue;
+            for (j = 0; j < p->nshadows; j++) {
+                const shadow_rec *q = &p->shadows[j];
+                float d;
+                if (q->taken)
+                    continue;
+                d = dist2_moving(world ? &c->shadows[i].world : &c->shadows[i].cam, world ? &q->world : &q->cam,
+                                 q->vel_space == (world ? VEL_WORLD : VEL_CAM) ? &q->vel : NULL);
+                if (d < best) {
+                    best = d;
+                    bi = (int)i;
+                    bj = (int)j;
+                }
+            }
+        }
+        if (bi < 0)
+            break;
+        from[bi] = bj;
+        p->shadows[bj].taken = 1;
+    }
+    for (i = 0; i < c->nshadows; i++) {
+        shadow_rec *s = &c->shadows[i];
+        const shadow_rec *q = from[i] >= 0 ? &p->shadows[from[i]] : NULL;
+        const interp_vec3 *a = world ? &s->world : &s->cam;
+        interp_vec3 b = *a;            /* the centre's previous position */
+        float scale = 1.0f;
+        if (!q && !world)
+            continue;
+        if (q) {
+            b = world ? q->world : q->cam;
+            s->vel.x = a->x - b.x;
+            s->vel.y = a->y - b.y;
+            s->vel.z = a->z - b.z;
+            s->vel_space = world ? VEL_WORLD : VEL_CAM;
+            if (s->radius > 1.0f)
+                scale = q->radius / s->radius;
+        }
+        for (k = 0; k < 4; k++) {
+            vrec *r = &c->recs[s->first + k];
+            interp_vec3 w = r->cam;
+            if (world)
+                to_world(&c->cam, &r->cam, &w);
+            w.x = b.x + (w.x - a->x) * scale;
+            w.y = b.y + (w.y - a->y) * scale;
+            w.z = b.z + (w.z - a->z) * scale;
+            if (world)
+                to_camera(&p->cam, &w, &r->prev);
+            else
+                r->prev = w;
+            r->has_prev = 1;
+        }
+    }
+}
+
 /* give every vertex of the frame about to be drawn its previous position, and
  * put the ones that have one into the grid. Copies of the same model (two
  * trash cans) share a base identity and only differ by the order they were
@@ -473,7 +613,7 @@ static void link_previous(void)
             PREFETCH(&p->by_key[hash32(c->recs[i + 8].key) & (TABLE_SIZE - 1)]);
         r->has_prev = 0;
         r->next_in_cell = -1;
-        if (r->is_static)
+        if (r->is_static || r->is_shadow)
             continue;
         r->has_world = c->cam.valid;
         r->rematched = 0;
@@ -597,6 +737,7 @@ static void link_previous(void)
         if (v->x * v->x + v->y * v->y + v->z * v->z > COPY_MAX_MOVE * COPY_MAX_MOVE)
             c->inst_vel_space[i] = 0;
     }
+    link_shadows(c, p);
 }
 
 static int invert3(const float m[9], float out[9])
@@ -761,7 +902,7 @@ void interp_frame_end(void)
     link_previous();
     camera_motion();
     make_motion();
-    g_sets[g_build].count = g_sets[g_build].ndyn = g_sets[g_build].ninst = 0;
+    g_sets[g_build].count = g_sets[g_build].ndyn = g_sets[g_build].ninst = g_sets[g_build].nshadows = 0;
     g_sets[g_build].gen++;
     g_sets[g_build].cam.valid = 0;
     g_recent_gen++;
@@ -771,7 +912,7 @@ void interp_frame_dropped(void)
 {
     if (!g_ready)
         return;
-    g_sets[g_build].count = g_sets[g_build].ndyn = g_sets[g_build].ninst = 0;
+    g_sets[g_build].count = g_sets[g_build].ndyn = g_sets[g_build].ninst = g_sets[g_build].nshadows = 0;
     g_sets[g_build].gen++;
     g_sets[g_build].cam.valid = 0;
     g_recent_gen++;
@@ -802,7 +943,7 @@ int interp_lookup(float sx, float sy, interp_vec3 *cur, interp_vec3 *prev)
     *prev = r->prev;
     g_stats.matched++;
     g_last_rematched = r->rematched;
-    return 2;
+    return r->is_shadow ? 4 : 2;
 }
 
 void interp_prefetch(float sx, float sy)

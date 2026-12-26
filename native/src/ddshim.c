@@ -1351,11 +1351,9 @@ static const rec_prev *world_prevs(const gfx_vertex *raw, DWORD n)
     int exact = 0, little = 0, moves, rematched = 0, borrowed = 0, rebuilt = 0, shadow;
     if (n > sizeof out / sizeof out[0])
         return NULL;
-    /* A queued semi-transparent packet (a drop shadow) is not looked up: the game projects its
-     * corners in world space like the ground, and their own previous positions (matched like a
-     * model's) came out wrong at jet-skate speed, a step off Mega Man, so the in-between frames
-     * drew the shadow away from him and, with the game's own, a second one. It takes the motion of
-     * the nearest model instead (borrowed below), and none from scenery. */
+    /* A queued semi-transparent packet is a drop shadow: its corners know where the shadow itself
+     * was (found == 4), and are never taken for a model vertex at the same screen point. One that
+     * wasn't captured takes the motion of the nearest model (borrowed below). */
     shadow = g_cur_deferred && g_cur_pkt && (g_cur_pkt[7] & 2);
     for (k = 0; k < n; k++)
         interp_prefetch(raw[k].x * 0.5f, raw[k].y * 0.5f);
@@ -1364,7 +1362,11 @@ static const rec_prev *world_prevs(const gfx_vertex *raw, DWORD n)
         interp_vec3 *c = &cur[k];
         how[k] = NONE;
         has_res[k] = 0;
-        int found = shadow ? 0 : interp_lookup(sx, sy, c, &prev[k]);
+        int found = interp_lookup(sx, sy, c, &prev[k]);
+        if (found == 4)
+            found = 2;
+        else if (shadow)
+            found = 0;
         if (found == 3) {
             /* the ground: exact position, moved with the camera only */
             if (interp_static_prev(c, &prev[k])) {
@@ -1406,8 +1408,9 @@ static const rec_prev *world_prevs(const gfx_vertex *raw, DWORD n)
         }
         little = hi[0] - lo[0] < 150.0f && hi[1] - lo[1] < 150.0f && hi[2] - lo[2] < 150.0f;
     }
-    /* A shadow moves as one piece: each corner borrowing from whichever model vertex is nearest
-     * (a foot, a hand) bent the quad with the animation from one in-between frame to the next. */
+    /* An uncaptured shadow moves as one piece: each corner borrowing from whichever model vertex is
+     * nearest (a foot, a hand) bent the quad with the animation from one in-between frame to the
+     * next. */
     if (shadow && !exact && little) {
         int cnt = 0;
         for (k = 0; k < n; k++) {

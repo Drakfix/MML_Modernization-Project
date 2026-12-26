@@ -23,6 +23,10 @@ void interp_vertex(uint32_t site, const int16_t model[3], const float cam[3], co
  * is now; draw time derives where it was from the camera motion */
 void interp_vertex_static(const float cam[3], float sx, float sy);
 
+/* capture side, for a drop shadow: its four corners, one call each in the order the game projects
+ * them (0 and 3 are opposite, and so are 1 and 2) */
+void interp_shadow_corner(int corner, const float cam[3], float sx, float sy);
+
 /* the world -> camera transform of this frame (rotation row-major, then
  * translation), as used for the static world: cam = R * world + T */
 void interp_camera(const float rot[9], const float trans[3]);
@@ -52,7 +56,8 @@ void interp_frame_dropped(void);
 /* draw side: camera-space position of the vertex projected to (sx, sy) in the
  * frame being drawn, and where the same vertex was the frame before.
  * Returns 0 if unknown, 1 if only the current position is known, 2 if both,
- * 3 if it's static geometry (cur known; the previous one is interp_static_prev). */
+ * 3 if it's static geometry (cur known; the previous one is interp_static_prev),
+ * 4 if it's a drop shadow's corner (both known). */
 int interp_lookup(float sx, float sy, interp_vec3 *cur, interp_vec3 *prev);
 /* start loading what interp_lookup(sx, sy) will read: a draw's vertices are all requested
  * first, so their cache misses overlap */

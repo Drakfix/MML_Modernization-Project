@@ -36,9 +36,10 @@
 #define TERRAIN_CODE_HI GA(0x436000u)
 
 /* The drop shadow quads (FUN_004F2F35's packets) are projected from these two places. They are
- * not model vertices, and the in-between frames must not pair them as such (at jet-skate speed the
- * quad's corners were matched a step off, drawing the shadow away from Mega Man and doubled): they
- * are left out, and world_prevs (ddshim.c) gives a shadow the motion of the model beside it. */
+ * not model vertices (their coordinates are world positions, different every frame), so the
+ * in-between frames must not pair them as such: at jet-skate speed the quad's corners were matched
+ * a step off, drawing the shadow away from Mega Man and doubled. interp.c follows each shadow by
+ * its centre instead. A is a RTPT with the first three corners, B a RTPS with the last. */
 #define SITE_SHADOW_A GA(0x4EDC91u)
 #define SITE_SHADOW_B GA(0x4EDCF7u)
 
@@ -68,8 +69,11 @@ static void report(uint32_t ret, uint32_t v, uint32_t sxy)
     }
     if (!g_build_start.QuadPart)
         QueryPerformanceCounter(&g_build_start);
-    if (ret == SITE_SHADOW_A || ret == SITE_SHADOW_B)
+    if (ret == SITE_SHADOW_A || ret == SITE_SHADOW_B) {
+        int corner = ret == SITE_SHADOW_B ? 3 : v == G_GTE_V0 ? 0 : v == G_GTE_V1 ? 1 : 2;
+        interp_shadow_corner(corner, (const float *)GUEST(G_GTE_CAM), GVAR(float, sxy), GVAR(float, sxy + 4));
         return;
+    }
     if (ret >= TERRAIN_CODE_LO && ret < TERRAIN_CODE_HI) {
         const int32_t *t = (const int32_t *)GUEST(G_GTE_TRANS);
         float tf[3];
