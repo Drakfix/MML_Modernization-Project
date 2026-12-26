@@ -20,6 +20,10 @@
  * The lists open on the numbered page last used (DASH_PAGE.txt keeps it): quick saving, or loading
  * a quick save or the autosave, doesn't move them.
  *
+ * X (keyboard: Delete) on a line that holds a save deletes its file, after a question that starts on
+ * Cancel. The quick saves after a deleted one move up, so that page stays newest first without a
+ * gap (a gap would let the next quick saves drop the oldest one while there is still room).
+ *
  * Each line that holds a save gets a badge with the difficulty it is played on, and before it a tag
  * if cheats were used in it (read from the files: the headers the game keeps don't reach that far).
  *
@@ -76,6 +80,8 @@ static volatile int g_bar_full;
 static volatile int8_t g_diff[SLOTS];     /* the lines' difficulties (looked up with g_used), -1 none */
 static volatile int8_t g_cheats[SLOTS];   /* ... and whether cheats were used in their saves */
 static volatile int g_cursor;             /* the cursor's line */
+static volatile unsigned g_files;         /* bit i: line i has a save file (with the badges) */
+static int g_ask = -1;                    /* the line a delete is asked about, -1 none */
 static volatile int g_win_x, g_win_y;     /* the list's window, in the game's 320x240 */
 
 /* in a save file, as FUN_0042AE02 gathers it */
@@ -171,6 +177,7 @@ static void recall(void)
 /* the badges of the page's lines, from its files */
 static void read_badges(void)
 {
+    unsigned files = 0;
     int i;
     for (i = 0; i < SLOTS; i++) {
         uint8_t save[SAVE_BYTES];
@@ -180,6 +187,8 @@ static void read_badges(void)
         g_diff[i] = -1;
         g_cheats[i] = 0;
         slot_path(path, sizeof path, g_page, i);
+        if (slot_used(g_page, i))
+            files |= 1u << i;
         if (((const uint8_t *)GUEST(G_SLOT_HEADER(i)))[0x109] || fopen_s(&f, path, "rb") != 0)
             continue;   /* (the game couldn't read it, or there is none) */
         got = fread(save, 1, sizeof save, f);
@@ -189,6 +198,7 @@ static void read_badges(void)
         g_diff[i] = (int8_t)save[SAVE_DIFF];
         g_cheats[i] = save[SAVE_CHEATS] == 'C' && save[SAVE_CHEATS + 1] == 'H';
     }
+    g_files = files;
 }
 
 static unsigned used_pages(void)
@@ -258,9 +268,53 @@ static int page_pressed(void)
     return pressed & 1 ? -1 : pressed & 2 ? 1 : 0;
 }
 
+/* X or the Delete key, newly pressed */
+static int delete_pressed(void)
+{
+    static int was;
+    int pad = menu_pad_buttons();
+    int down = (!(pad & BTN_BACK) && (pad & BTN_X)) || kbm_key(VK_DELETE);
+    int pressed = down && !was;
+    was = down;
+    return pressed;
+}
+
+static void ask_delete(int line)
+{
+    char what[80], body[200];
+    if (g_page == AUTO)
+        _snprintf_s(what, sizeof what, _TRUNCATE, "The autosave");
+    else if (g_page == QUICK)
+        _snprintf_s(what, sizeof what, _TRUNCATE, "Quick save %d", line + 1);
+    else
+        _snprintf_s(what, sizeof what, _TRUNCATE, "Page %d, save %d", g_page, line + 1);
+    _snprintf_s(body, sizeof body, _TRUNCATE, "%s will be deleted. This can't be undone.", what);
+    if (menu_confirm("DELETE THIS SAVE?", body, "Delete"))
+        g_ask = line;
+}
+
+static void delete_save(int line)
+{
+    char path[MAX_PATH], from[MAX_PATH];
+    int i;
+    slot_path(path, sizeof path, g_page, line);
+    if (!DeleteFileA(path)) {
+        log_printf("savepages: couldn't delete %s", path);
+        return;
+    }
+    log_printf("savepages: deleted %s", path);
+    if (g_page != QUICK)
+        return;
+    for (i = line + 1; i < SLOTS; i++) {
+        slot_path(from, sizeof from, QUICK, i);
+        slot_path(path, sizeof path, QUICK, i - 1);
+        MoveFileA(from, path);   /* (fails for a slot that isn't there: nothing to move) */
+    }
+}
+
 void savepages_frame(void)
 {
-    int open, mode, sub, state, dir, to;
+    int open, mode, sub, state, dir, to, del;
     if (!g_on)
         return;
     if (!g_ready) {
@@ -268,10 +322,15 @@ void savepages_frame(void)
         recall();
     }
     dir = page_pressed();   /* (every frame: a button held while the menu opens is not a press) */
+    del = delete_pressed();
     mode = GVAR(uint8_t, G_MENU + 4);
     open = GVAR(uint16_t, G_MENU) == 1 && (mode == MODE_SAVE || mode == MODE_LOAD);
     if (!open) {
         g_bar = 0;
+        if (g_ask >= 0) {
+            menu_confirm_close();
+            g_ask = -1;
+        }
         if (g_open) {   /* the menu closed: the lists open on this page next time, if it is a numbered
                            one that holds anything; else on the one they opened on before */
             g_open = 0;
@@ -286,6 +345,19 @@ void savepages_frame(void)
     g_open = 1;
     sub = GVAR(uint8_t, G_MENU + 5);
     state = GVAR(uint8_t, G_MENU + 6);
+    if (g_ask >= 0) {   /* the question is up, over the list */
+        int answer = menu_confirm_result(), line = g_ask;
+        if (answer < 0)
+            return;
+        g_ask = -1;
+        if (answer) {
+            delete_save(line);
+            g_row = page_used(g_page) ? line : -1;
+            g_looked = 0;   /* (the last one of its page: Load Data moves to a page with saves) */
+            reopen();
+        }
+        return;
+    }
     if (mode == MODE_SAVE && !numbered(g_page)) {   /* (no saving over the quick saves and autosave) */
         set_page(g_last);
         reopen();
@@ -327,6 +399,10 @@ void savepages_frame(void)
     g_bar_used = g_used;
     g_bar_full = g_full;
     g_bar = 1;
+    if (del && !menu_blocks_input() && (g_files >> g_cursor & 1)) {
+        ask_delete(g_cursor);
+        return;
+    }
     if (!dir || menu_blocks_input())
         return;
     to = neighbour(g_page, dir, mode, g_used);
@@ -503,6 +579,29 @@ static void draw_badges(int sw, int sh)
     ui_alpha = 1;
 }
 
+/* small and faint in the bottom right corner, on a line that holds a save: (X) [Del] Delete */
+static void draw_delete_mark(int sw, int sh)
+{
+    static const char WHAT[] = "Delete";
+    float u = gfx_ui_line(1.0f), ch = u * 0.58f, gap = u * 0.18f, ts = 0.55f, w, x, cy;
+    if (!g_hints || !(g_files >> g_cursor & 1))
+        return;
+    w = ui_key_cap_width(ch, "X") + gap;
+#ifndef __ANDROID__
+    w += ui_cap_width(ch, "Del") + gap;
+#endif
+    w += gap + gfx_ui_font_width(UI_FONT_BODY, WHAT, ts);
+    x = floorf((float)sw - w - u * 0.8f);
+    cy = floorf((float)sh - u * 0.9f);
+    ui_alpha = 0.6f;
+    x += ui_key_cap(x, cy, ch, "X") + gap;
+#ifndef __ANDROID__
+    x += ui_kb_cap(x, cy, ch, "Del") + gap;
+#endif
+    ui_text(x + gap, cy - gfx_ui_font_line(UI_FONT_BODY, ts) / 2, WHAT, COL_TEXT, ts);
+    ui_alpha = 1;
+}
+
 /* under the list: every page as a tab between the two buttons, and the hint line */
 static void draw(void *user, int sw, int sh)
 {
@@ -516,6 +615,7 @@ static void draw(void *user, int sw, int sh)
     if (!g_bar || menu_blocks_input())
         return;
     draw_badges(sw, sh);
+    draw_delete_mark(sw, sh);
     u = gfx_ui_line(1.0f);
     ch = u * 0.66f;
     gap = u * 0.45f;

@@ -3199,6 +3199,13 @@ static struct {
     char note[160];
 } CH;
 
+/* a question asked from elsewhere (menu_confirm): sel 0 = yes, 1 = Cancel */
+static struct {
+    int open, sel, result;
+    float shown;
+    char title[64], body[240], yes[48];
+} CF;
+
 static const char CHEAT_WARNING[] =
     "Cheats change the game while you play, and they can break it. They can skip or lock story events, give "
     "you things the game doesn't expect you to have yet, leave a save impossible to finish or damage it.\n\n"
@@ -3242,6 +3249,51 @@ static void cheat_move(int dir)
         i = (i + dir + n) % n;
     while (!cheat_row_ok(i));
     CH.cursor = i;
+}
+
+int menu_confirm(const char *title, const char *body, const char *yes)
+{
+    if (!M.ready)
+        return 0;
+    strncpy_s(CF.title, sizeof CF.title, title, _TRUNCATE);
+    strncpy_s(CF.body, sizeof CF.body, body, _TRUNCATE);
+    strncpy_s(CF.yes, sizeof CF.yes, yes, _TRUNCATE);
+    CF.sel = 1;
+    CF.result = -1;
+    CF.open = 1;
+    M.block = 1;   /* (the button that asked isn't an answer) */
+    return 1;
+}
+
+int menu_confirm_result(void)
+{
+    return CF.result;
+}
+
+void menu_confirm_close(void)
+{
+    if (CF.open)
+        M.block = 1;
+    CF.open = 0;
+}
+
+static void confirm_input(int pressed)
+{
+    if (M.block) {
+        plat_take_back();
+        return;
+    }
+    if (plat_take_back() || (pressed & K_BACK)) {
+        CF.result = 0;
+        menu_confirm_close();
+        return;
+    }
+    if (pressed & (K_UP | K_DOWN | K_LEFT | K_RIGHT))
+        CF.sel = !CF.sel;
+    if (pressed & (K_OK | K_PLAY)) {
+        CF.result = !CF.sel;
+        menu_confirm_close();
+    }
 }
 
 static void cheat_input(int keys, int pressed, WORD buttons)
@@ -3516,20 +3568,15 @@ static void draw_cheat_panel(int w, int h, float u, double t, float dt)
 }
 
 /* the warning over the settings, when the Cheat menu setting is turned on */
-static void draw_cheat_warning(int w, int h, float u, double t, float dt)
+/* a question in a box over everything: a warning sign and title, the text, two answers */
+static void draw_question(int w, int h, float u, double t, float shown, float pw, const char *title,
+                          const char *text, const char *const labels[2], int choice)
 {
-    float pw = u * 24, ph, x, y, pad = u * 1.1f, ts = 0.7f, bh = u * 1.5f, ty;
+    float ph, x, y, pad = u * 1.1f, ts = 0.7f, bh = u * 1.5f, ty;
     char body[900];
-    const char *const labels[2] = { "I understand: turn the cheat menu on", "Cancel" };
     int i;
-    if (CH.warn)
-        CH.warn_shown = CH.warn_shown + dt / 0.15f > 1 ? 1 : CH.warn_shown + dt / 0.15f;
-    else
-        CH.warn_shown = CH.warn_shown - dt / 0.1f < 0 ? 0 : CH.warn_shown - dt / 0.1f;
-    if (CH.warn_shown <= 0)
-        return;
-    ui_alpha = ui_ease_out(CH.warn_shown);
-    button_words(CHEAT_WARNING, body, sizeof body);
+    ui_alpha = ui_ease_out(shown);
+    button_words(text, body, sizeof body);
     if (pw > w - u * 2)
         pw = w - u * 2;
     g_help_h = 1e9f;
@@ -3555,7 +3602,7 @@ static void draw_cheat_warning(int w, int h, float u, double t, float dt)
         float s = gfx_ui_font_line(UI_FONT_DISPLAY, ts) * 0.9f;
         gfx_ui_tri(x + pad + s / 2, ty, x + pad + s, ty + s, x + pad, ty + s, ui_col(COL_WARN));
         ui_text(x + pad + s * 0.4f, ty + s * 0.3f, "!", COL_NAVY, 0.6f);
-        ui_text_outlined(UI_FONT_DISPLAY, x + pad + s + u * 0.4f, ty, "CHEATS CAN BREAK THE GAME", 0xFFFFFFFF, 0xFFFFD090,
+        ui_text_outlined(UI_FONT_DISPLAY, x + pad + s + u * 0.4f, ty, title, 0xFFFFFFFF, 0xFFFFD090,
                          ts, u * 0.06f, 0xFF061226);
     }
     ty += gfx_ui_font_line(UI_FONT_DISPLAY, ts) + u * 0.25f;
@@ -3565,7 +3612,7 @@ static void draw_cheat_warning(int w, int h, float u, double t, float dt)
     for (i = 0; i < 2; i++) {
         float bx = x + pad, bw = pw - pad * 2, lw = gfx_ui_font_width(UI_FONT_BODY, labels[i], 0.95f);
         float lh = gfx_ui_font_line(UI_FONT_BODY, 0.95f);
-        int sel = i == CH.warn_sel;
+        int sel = i == choice;
         if (sel) {
             float pulse = 0.5f + 0.5f * sinf((float)t * 5.0f);
             ui_slant(bx - u * 0.1f, ty - u * 0.1f, bw + u * 0.2f, bh + u * 0.2f, bh * 0.4f,
@@ -3599,6 +3646,32 @@ static void draw_cheat_warning(int w, int h, float u, double t, float dt)
     }
 }
 
+static void draw_cheat_warning(int w, int h, float u, double t, float dt)
+{
+    static const char *const labels[2] = { "I understand: turn the cheat menu on", "Cancel" };
+    if (CH.warn)
+        CH.warn_shown = CH.warn_shown + dt / 0.15f > 1 ? 1 : CH.warn_shown + dt / 0.15f;
+    else
+        CH.warn_shown = CH.warn_shown - dt / 0.1f < 0 ? 0 : CH.warn_shown - dt / 0.1f;
+    if (CH.warn_shown > 0)
+        draw_question(w, h, u, t, CH.warn_shown, u * 24, "CHEATS CAN BREAK THE GAME", CHEAT_WARNING, labels,
+                      CH.warn_sel);
+}
+
+static void draw_confirm(int w, int h, float u, double t, float dt)
+{
+    const char *labels[2];
+    if (CF.open)
+        CF.shown = CF.shown + dt / 0.15f > 1 ? 1 : CF.shown + dt / 0.15f;
+    else
+        CF.shown = CF.shown - dt / 0.1f < 0 ? 0 : CF.shown - dt / 0.1f;
+    if (CF.shown <= 0)
+        return;
+    labels[0] = CF.yes;
+    labels[1] = "Cancel";
+    draw_question(w, h, u, t, CF.shown, u * 18, CF.title, CF.body, labels, CF.sel);
+}
+
 static void draw_cheats(int w, int h)
 {
     static double last;
@@ -3609,6 +3682,7 @@ static void draw_cheats(int w, int h)
     last = t;
     draw_cheat_panel(w, h, u, t, dt);
     draw_cheat_warning(w, h, u, t, dt);
+    draw_confirm(w, h, u, t, dt);
     /* a reminder, small, in the top right corner: only in a game that has had a cheat used in it */
     if (!M.start && !CH.open && cheats_enabled() && cheats_save_marked()) {
         float sc = 0.55f, tw = gfx_ui_font_width(UI_FONT_BODY, "CHEATS ON", sc);
@@ -3642,6 +3716,10 @@ void menu_frame(void)
     }
     if (M.block && !keys && !buttons)
         M.block = 0;
+    if (CF.open) {   /* a question is up: it has the controls */
+        confirm_input(pressed);
+        return;
+    }
     if (CH.warn || CH.open) {   /* the cheat menu (or its warning) has the controls */
         cheat_input(keys, pressed, buttons);
         return;
@@ -3962,7 +4040,7 @@ int menu_take_quicksave(void)
 
 int menu_blocks_input(void)
 {
-    return M.open || M.block || CH.open || CH.warn;
+    return M.open || M.block || CH.open || CH.warn || CF.open;
 }
 
 /* every value from mml.ini */

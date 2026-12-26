@@ -603,6 +603,8 @@ locks on. The crosshair appears while zoomed and with each shot.
 - **Save hints** (start menu **Game** page and in-game menu) turns off the hint line, the warning and the Start menu's Load / Reset mark.
 - The autosave has its own page on the load screen.
 - Each save shows its difficulty, and a **Cheats** tag if cheats were used in it.
+- **X** (keyboard: **Delete**) deletes the save under the cursor. It asks first, and the cursor starts
+  on **Cancel**.
 - **Load game** is in the Reset / Resume menu (Start, then Select), so loading a save does not need the title screen. The Start menu shows the button and key that open it.
 - A row of tabs under the list shows which pages hold saves, and a line explains what to press.
 - The load screen skips empty pages.
