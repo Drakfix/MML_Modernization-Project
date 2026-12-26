@@ -15,17 +15,28 @@
  * title's first frame send it straight to the end of its Load Data step, which starts the loaded
  * save exactly as from the title screen.
  *
+ * So the choice can be found, the Start menu (the items list) gets a small mark in the corner
+ * naming what opens it: the controller's Back (menus use the stock buttons, whatever is mapped for play) and
+ * the keyboard's Select key. [general] save_hints=0 leaves it out, like the save lists' line.
+ *
  * Every hooked site is in tools/recomp/patch_sites.txt. */
 #include <windows.h>
+#include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "addr.h"
+#include "controls.h"
+#include "gfx_ui.h"
 #include "guest.h"
 #include "hook.h"
 #include "loadgame.h"
 #include "log.h"
+#include "menu.h"
 #include "recomp.h"
+#include "savepages.h"
+#include "ui_style.h"
 
 #define G_FN_PAUSE_CALL  GA(0x4E3DF7u)   /* FUN_004E3DF2: call draw_status_bar */
 #define G_FN_PAUSE_STEP  GA(0x4E3DFCu)   /* ...its step switch, right after */
@@ -52,6 +63,10 @@
 #define G_BLOCK   0x75164Cu
 #define BLOCK_BYTES 0x1F00u
 
+#define G_PAUSE_PAGE 0x55DCD4u   /* u8: the pause screen's page; 1 = the Start menu's items list */
+#define G_BOX0       0x55B99Cu   /* the first message box: +0 flags (bit 31: up), +0x48 its script */
+#define G_LIST_TEXT  0x52FD85u   /* u32: the items list's script */
+
 static uint32_t g_choice, g_help_load;   /* our messages, in the game's memory; 0 = not built */
 static uint32_t g_orig[3];
 static int g_lent;                       /* the table holds ours */
@@ -60,6 +75,8 @@ static int g_pending;                    /* loaded: the title is to start it */
 static uint8_t g_was_loaded;
 static int32_t g_bar_call;               /* the status bar call's own distance */
 static uint8_t g_block[BLOCK_BYTES];
+static volatile int g_show;              /* the items list is up */
+static char g_key[32];                   /* the keyboard's Select, as shown */
 
 /* a game function in Watcom's register convention, its arguments in EAX and EDX */
 static uint32_t call_game(uint32_t fn, uint32_t eax_, uint32_t edx_)
@@ -281,6 +298,49 @@ static void on_title_first(regs_t *r)
     GVAR(uint8_t, G_LOADED) = 1;
     GVAR(uint8_t, r->eax) = 5;       /* Load Data... */
     GVAR(uint8_t, r->eax + 1) = 4;   /* ...its last step: a file is loaded, start it */
+}
+
+void loadgame_frame(void)
+{
+    char name[32];
+    int show = savepages_hints() && GVAR(uint8_t, G_PAUSE_PAGE) == 1 && (GVAR(uint32_t, G_BOX0) & 0x80000000u) &&
+               GVAR(uint32_t, G_BOX0 + 0x48) == GVAR(uint32_t, GA(G_LIST_TEXT));
+    if (show && !g_show)
+        _snprintf_s(g_key, sizeof g_key, _TRUNCATE, "%s",
+                    menu_key_label(controls_menu_select_key(name, sizeof name)));
+    g_show = show;
+}
+
+/* small and faint in the bottom right corner: (Back) [M] Load / Reset */
+static void draw(void *user, int sw, int sh)
+{
+    static const char WHAT[] = "Load / Reset";
+    float u, ts = 0.55f, ch, gap, w, x, cy;
+    (void)user;
+    if (!g_show || menu_blocks_input())
+        return;
+    u = gfx_ui_line(1.0f);
+    ch = u * 0.58f;
+    gap = u * 0.18f;
+    w = ui_key_cap_width(ch, "Back") + gap;   /* (named, or an icon, as the controller in use has it) */
+#ifndef __ANDROID__
+    w += ui_cap_width(ch, g_key) + gap;
+#endif
+    w += gap + gfx_ui_font_width(UI_FONT_BODY, WHAT, ts);
+    x = floorf((float)sw - w - u * 0.8f);
+    cy = floorf((float)sh - u * 0.9f);
+    ui_alpha = 0.6f;
+    x += ui_key_cap(x, cy, ch, "Back") + gap;
+#ifndef __ANDROID__
+    x += ui_kb_cap(x, cy, ch, g_key) + gap;
+#endif
+    ui_text(x + gap, cy - gfx_ui_font_line(UI_FONT_BODY, ts) / 2, WHAT, COL_TEXT, ts);
+    ui_alpha = 1;
+}
+
+void loadgame_draw_install(void)
+{
+    gfx_ui_add_draw(draw, NULL);
 }
 
 int loadgame_install(void)

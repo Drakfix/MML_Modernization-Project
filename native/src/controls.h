@@ -1,4 +1,5 @@
 #pragma once
+#include <stddef.h>
 #include "input.h"
 
 /* Modern controls: free-orbit camera (right stick), camera-relative movement
@@ -86,6 +87,8 @@ int controls_kbm_active(void);
 void controls_load_keys(const char *ini);
 /* 1 while the game's own keyboard bindings should be muted (orbit gameplay, KB+M on). */
 int controls_mute_game_keys(void);
+/* The keyboard key that is the game's Select while a menu is up, by name ("M", "LSHIFT"...). */
+const char *controls_menu_select_key(char *out, size_t n);
 
 /* Called on every pad poll: releases the mouse cursor while the orbit isn't driving (menus). */
 void controls_poll_idle(void);

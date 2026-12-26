@@ -704,6 +704,7 @@ static void on_frame(regs_t *r)
     autosave_frame();
     menu_frame();
     savepages_frame();
+    loadgame_frame();
     hints_frame();
     clipfix_frame();
     toast_frame();
@@ -1127,6 +1128,7 @@ void mml_init(void)
                 fps_counter_install(GetPrivateProfileIntA("video", "show_fps", 0, g_ini));   /* [video] show_fps */
                 hints_install(g_ini);              /* shortcut card on the title screen */
                 savepages_draw_install();          /* the page bar on the save lists, under the menu */
+                loadgame_draw_install();           /* the Start menu's Load / Reset mark */
                 autosave_draw_install();           /* the mark an autosave leaves */
                 menu_install(g_ini, g_home);   /* in-game options (F1 / Back + Start) */
             }

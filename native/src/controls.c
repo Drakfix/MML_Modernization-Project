@@ -3339,6 +3339,14 @@ int controls_mute_game_keys(void)
     return g_kbm && (orbit_live() || rail_live()) && kbm_foreground();
 }
 
+const char *controls_menu_select_key(char *out, size_t n)
+{
+    /* with modern controls the bound key (controls_filter above); else the game's own one, Shift */
+    if (!(g_kbm && g_modern && g_slot_vk[KS_SELECT][0] && kbm_vk_name(g_slot_vk[KS_SELECT][0], out, n)))
+        _snprintf_s(out, n, _TRUNCATE, "SHIFT");
+    return out;
+}
+
 /* every pad poll (menus too): let the cursor go once the orbit (or the rail aim) isn't driving */
 void controls_poll_idle(void)
 {

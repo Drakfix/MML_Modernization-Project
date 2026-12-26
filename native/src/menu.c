@@ -840,11 +840,11 @@ static void key_get(const item *it, char *a, char *b, size_t n)
 }
 
 /* a key's name as the screen shows it */
-static const char *key_label(const char *name)
+const char *menu_key_label(const char *name)
 {
     static const struct { const char *name, *label; } L[] = {
         { "MOUSE1", "Left click" }, { "MOUSE2", "Right click" }, { "MOUSE3", "Middle click" },
-        { "ESC", "Esc" }, { "MOUSE4", "Mouse 4" }, { "MOUSE5", "Mouse 5" }, { "LSHIFT", "Left Shift" }, { "RSHIFT", "Right Shift" },
+        { "ESC", "Esc" }, { "MOUSE4", "Mouse 4" }, { "MOUSE5", "Mouse 5" }, { "SHIFT", "Shift" }, { "LSHIFT", "Left Shift" }, { "RSHIFT", "Right Shift" },
         { "LCTRL", "Left Ctrl" }, { "RCTRL", "Right Ctrl" }, { "LALT", "Left Alt" }, { "RALT", "Right Alt" },
         { "SPACE", "Space" }, { "TAB", "Tab" }, { "ENTER", "Enter" }, { "BACKSPACE", "Backspace" },
         { "CAPSLOCK", "Caps Lock" }, { "UP", "Up" }, { "DOWN", "Down" }, { "LEFT", "Left" }, { "RIGHT", "Right" },
@@ -1942,9 +1942,9 @@ static void draw_value(const item *it, float vx, float cy, float u, int selected
         char a[32], b[32];
         key_get(it, a, b, sizeof a);
         if (b[0])
-            _snprintf_s(v, sizeof v, _TRUNCATE, "%s / %s", key_label(a), key_label(b));
+            _snprintf_s(v, sizeof v, _TRUNCATE, "%s / %s", menu_key_label(a), menu_key_label(b));
         else
-            strcpy_s(v, sizeof v, a[0] ? key_label(a) : "None");
+            strcpy_s(v, sizeof v, a[0] ? menu_key_label(a) : "None");
     } else
         value_text(it->kind, v, sizeof v);
     if (selected) {
