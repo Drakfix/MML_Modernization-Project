@@ -707,6 +707,7 @@ static struct {
     int scroll;                            /* the first row shown (long pages) */
     int chv[MAX_ITEMS];                     /* IT_CHOICE values, by item */
     int pad_ui;                             /* button prompts for the pad (else the keyboard) */
+    int win_w, win_h;                       /* the window the menu was last drawn in */
     char ini[MAX_PATH], game_dir[MAX_PATH];
     /* values */
     int fps, showfps, vsync, res, down, msaa, shader_game_res, nearest, texf, fog, lod_full, hdtex;   /* texf: TEXF_* */
@@ -2366,6 +2367,8 @@ static void draw_menu(void *user, int w, int h)
     int list[MAX_ITEMS], n, i, maxrows = 0, fit;
     double t = now_s();
     (void)user;
+    M.win_w = w;
+    M.win_h = h;
     dt = M.last_draw > 0 ? (float)(t - M.last_draw) : 0;
     if (dt > 0.1f)
         dt = 0.1f;
@@ -2619,7 +2622,8 @@ static void draw_menu(void *user, int w, int h)
             wrapped(hx, hy, hw, help, 0xFFB4C6D8, 0.72f);
         } else if (M.cursor >= 0) {
             char help[600];
-            button_words(g_items[M.cursor].help, help, sizeof help);
+            const item *row = &g_items[M.cursor];
+            button_words(row->kind == IT_UPSCALE ? item_help(row) : row->help, help, sizeof help);
             wrapped(hx, hy, hw, help, 0xFFB4C6D8, 0.72f);
         }
     }
@@ -3052,9 +3056,53 @@ static void draw_modcard(int w, int h)
     draw_card(w, h, "MUSIC MOD FOUND", body, MODCARD_BTN, 2, M.modcard_sel, "Keep");
 }
 
-/* the row's help, the Music row's with the mod in the BGM folder */
+/* The Upscaling filter changes nothing with at least as many lines in the picture as the screen shows
+ * it on, or with a shader preset (its own last pass does the scaling). Its help says so then: players
+ * set it, saw no difference and took it for broken. NULL: it has an effect. */
+static const char *upscale_idle(void)
+{
+    char a[16];
+    int w = M.win_w, h = M.win_h, shown, lines, res;
+    GetPrivateProfileStringA("video", "renderer", "", a, sizeof a, M.ini);
+    if (w <= 0 || h <= 0 || _stricmp(a, "ddrawcompat") == 0)
+        return NULL;
+    if (shader_path()[0])
+        return "NO EFFECT NOW: the shader preset does the scaling. ";
+    /* (the start menu fills the screen; a windowed game is 3/4 of it unless mml.ini sizes it) */
+    if (M.start && GetPrivateProfileIntA("video", "windowed", 0, M.ini)) {
+        int ww = GetPrivateProfileIntA("video", "window_w", 0, M.ini);
+        int wh = GetPrivateProfileIntA("video", "window_h", 0, M.ini);
+        w = ww > 0 && wh > 0 ? ww : w * 3 / 4;
+        h = ww > 0 && wh > 0 ? wh : h * 3 / 4;
+    }
+    /* the lines the picture is shown on: fewer than the window's when it has bars above and below */
+    GetPrivateProfileStringA("video", "aspect", "fill", a, sizeof a, M.ini);
+    shown = h;
+    if (strcmp(a, "16:9") == 0 && w * 9 / 16 < h)
+        shown = w * 9 / 16;
+    else if (strcmp(a, "4:3") == 0 && w * 3 / 4 < h)
+        shown = w * 3 / 4;
+    res = effective_scale();
+    lines = res ? 480 * res : shown;
+    if (M.down && lines > (M.down == 1 ? 480 : 240))
+        lines = M.down == 1 ? 480 : 240;
+    if (lines < shown - 4)
+        return NULL;
+    return M.start ? "NO EFFECT NOW: the picture isn't being upscaled. Set Render resolution to 1x to see this filter. "
+                   : "NO EFFECT NOW: the picture isn't being upscaled. Set Resolution to 1x to see this filter. ";
+}
+
+/* the row's help, the Music row's with the mod in the BGM folder, the Upscaling filter's with its note */
 static const char *item_help(const item *it)
 {
+    if (it->kind == IT_UPSCALE) {
+        static char buf[512];
+        const char *idle = upscale_idle();
+        if (idle) {
+            _snprintf_s(buf, sizeof buf, _TRUNCATE, "%s%s", idle, it->help ? it->help : "");
+            return buf;
+        }
+    }
     if (it->kind != IT_GF_MUSIC || !M.music_mod[M.edition])
         return it->help ? it->help : "";
     return "The soundtrack. Your BGM folder has the Unfinished Business mod: its tracks are cut at 3 minutes (loop points "
