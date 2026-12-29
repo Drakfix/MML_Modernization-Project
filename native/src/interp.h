@@ -27,6 +27,13 @@ void interp_vertex_static(const float cam[3], float sx, float sy);
  * them (0 and 3 are opposite, and so are 1 and 2) */
 void interp_shadow_corner(int corner, const float cam[3], float sx, float sy);
 
+/* capture side, for a flat effect (smoke, a projectile, a spark: a screen quad the game builds
+ * around one projected point). pkt: its packet; id: the object it belongs to, the same from frame
+ * to frame; kind: what that object is; cam: the point; ox, oy: its corners from there, in camera
+ * units at the point's depth; fx, fy: what the game rounded off each corner (projector units) */
+void interp_sprite(uint32_t pkt, uint32_t id, uint32_t kind, const float cam[3], const float ox[4], const float oy[4],
+                   const float fx[4], const float fy[4]);
+
 /* the world -> camera transform of this frame (rotation row-major, then
  * translation), as used for the static world: cam = R * world + T */
 void interp_camera(const float rot[9], const float trans[3]);
@@ -59,6 +66,9 @@ void interp_frame_dropped(void);
  * 3 if it's static geometry (cur known; the previous one is interp_static_prev),
  * 4 if it's a drop shadow's corner (both known). */
 int interp_lookup(float sx, float sy, interp_vec3 *cur, interp_vec3 *prev);
+/* the same for a flat effect's packet: its four corners. Returns 0 if it isn't one, 1 if only the
+ * current positions are known (a camera cut), 2 if both. fx, fy as given to interp_sprite. */
+int interp_sprite_lookup(uint32_t pkt, interp_vec3 cur[4], interp_vec3 prev[4], float fx[4], float fy[4]);
 /* start loading what interp_lookup(sx, sy) will read: a draw's vertices are all requested
  * first, so their cache misses overlap */
 void interp_prefetch(float sx, float sy);

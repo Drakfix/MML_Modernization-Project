@@ -232,6 +232,10 @@ static surface *g_surfaces;
 
 static unsigned g_frame_no = 1, g_midframe_uploads;
 int g_interp_census;
+/* census: how far from its place a flat effect would stand in the in-between frame halfway if it
+ * held still (pixels of the 640x480 view) */
+static unsigned g_flat_n, g_flat_blended;
+static float g_flat_sum, g_flat_max;
 int g_smooth_bg;   /* [video] smooth_sky: bglayer.c is installed */
 int g_blend_census;   /* [debug] blend_census: what the 3D world draws semi-transparent */
 static struct { uint8_t op, blend, src, dst, zw, zf; unsigned draws, verts; float z0, z1; } g_bc[32];
@@ -1211,6 +1215,10 @@ void ddshim_frame(void)
     if (g_interp_census && ++interp_frames % 60 == 0) {
         log_printf("interp census: world vertices exact %u, borrowed %u, static %u; textures changed mid-frame %u (60 frames)",
                    g_iv_exact, g_iv_borrowed, g_iv_static, g_midframe_uploads);
+        log_printf("interp census: flat effects %u, blended %u; held still they would be off by %.1f px on average, %.1f at most",
+                   g_flat_n, g_flat_blended, g_flat_blended ? g_flat_sum / g_flat_blended : 0.0f, g_flat_max);
+        g_flat_n = g_flat_blended = 0;
+        g_flat_sum = g_flat_max = 0;
         g_midframe_uploads = 0;
         g_iv_exact = g_iv_borrowed = g_iv_static = 0;
     }
@@ -1333,9 +1341,33 @@ static DWORD filter_clamped(int pt, const gfx_vertex *v, DWORD n, gfx_vertex *ou
  * no captured corner (a shadow) borrows from the nearest captured vertex at
  * about the same depth. */
 
-/* [debug] interp_tint=1: colour world draws by how they're interpolated */
+/* [debug] interp_tint=1: colour world draws by how they're interpolated. Magenta: flat, with no
+ * known place in the world, so it stands still in the in-between frames (the one to look for) */
 int g_interp_tint;
 static uint32_t g_tint;   /* colour for the draw world_prevs just handled, 0 = none */
+
+/* census: the flat world draws that hold still in the in-between frames */
+
+static void note_flat_still(const gfx_vertex *v, DWORD n)
+{
+    static uint32_t seen[64][2];
+    static int nseen;
+    uint32_t op, tex;
+    int i;
+    if (!g_cur_pkt)
+        return;
+    op = g_cur_pkt[7] & 0xFC;
+    tex = (op & 4) ? *(const uint32_t *)(g_cur_pkt + 12) : 0;   /* (texture corner and palette) */
+    for (i = 0; i < nseen; i++)
+        if (seen[i][0] == op && seen[i][1] == tex)
+            return;
+    if (nseen == 64)
+        return;
+    seen[nseen][0] = op;
+    seen[nseen++][1] = tex;
+    log_printf("interp census: flat world draw with no known place: op %02X uv+clut %08X, %lu vertices, first at %.0f %.0f, z %.4f rhw %.6f, game frame %u",
+               op, tex, (unsigned long)n, v[0].x, v[0].y, v[0].z, v[0].rhw, g_frame_no);
+}
 
 static const rec_prev *world_prevs(const gfx_vertex *raw, DWORD n)
 {
@@ -1488,11 +1520,21 @@ static const rec_prev *world_prevs(const gfx_vertex *raw, DWORD n)
             break;
     }
     moves = k == n;
+    if (g_interp_census) {
+        for (k = 0; k < n && how[k] == NONE; k++)
+            ;
+        if (k == n)
+            note_flat_still(raw, n);
+    }
     if (g_interp_tint) {
         /* red: borrowed a nearby object's motion; blue: held still; yellow: took
          * another copy of its model; green: nothing captured, camera motion only */
         g_tint = !moves ? 0xFF2060FF : borrowed ? 0xFFFF2020 : rematched ? 0xFFFFE000 :
                  (rebuilt && !exact) ? 0xFF20E040 : 0;
+        for (k = 0; k < n && how[k] == NONE; k++)
+            ;
+        if (k == n)
+            g_tint = 0xFFFF20FF;
     }
     for (k = 0; k < n; k++) {
         out[k].valid = REC_STILL;
@@ -1690,6 +1732,62 @@ static const rec_prev *shot_prevs(const gfx_vertex *raw, const gfx_vertex *v, DW
             last[q->shot].y[k] = v[k].y;
             last[q->shot].z[k] = v[k].z;
         }
+    }
+    return out;
+}
+
+/* In-between frames for the world's flat effects (smoke, projectiles, sparks: shotfx.c reports
+ * them). fixed gets the quad at its exact place: the game rounds the corners to its 320x240 grid,
+ * which makes the sprite tremble against the world while the camera moves. NULL: not one of them. */
+static const rec_prev *sprite_prevs(const gfx_vertex *raw, const gfx_vertex *v, DWORD n, gfx_vertex fixed[4])
+{
+    static rec_prev out[4];
+    interp_vec3 cur[4], prev[4];
+    float fx[4], fy[4], hx = mml_h_x(), hy = GVAR(float, G_GTE_H_ADDR), near_z = GVAR(float, G_GTE_NEAR_ADDR), sc = 1.0f;
+    int found, k;
+    if (n != 4 || !g_cur_pkt || (g_cur_pkt[7] & 0xFC) != 0x2C)
+        return NULL;
+    found = interp_sprite_lookup(GADDR(g_cur_pkt), cur, prev, fx, fy);
+    if (!found)
+        return NULL;
+    for (k = 1; k < 4; k++)
+        if (raw[k].x != raw[0].x) {
+            sc = (v[k].x - v[0].x) / (raw[k].x - raw[0].x);
+            break;
+        }
+    for (k = 0; k < 4; k++) {
+        fixed[k] = v[k];
+        fixed[k].x += 2.0f * fx[k] * sc;
+        fixed[k].y += 2.0f * fy[k];
+        out[k].valid = REC_STILL;
+        if (found != 2 || cur[k].z < near_z || prev[k].z < near_z)
+            continue;
+        out[k].valid = REC_PERSP;
+        out[k].cx = cur[k].x;
+        out[k].cy = cur[k].y;
+        out[k].cz = cur[k].z;
+        out[k].px = prev[k].x;
+        out[k].py = prev[k].y;
+        out[k].pz = prev[k].z;
+        out[k].kx = 2.0f * hx;
+        out[k].ky = 2.0f * hy;
+        out[k].near_z = near_z;
+    }
+    if (g_interp_tint)
+        g_tint = 0xFF20E0E0;   /* cyan */
+    g_flat_n++;
+    if (out[0].valid) {   /* (corners 0 and 3 are opposite: their mean is the centre) */
+        float ex = 0, ey = 0;
+        for (k = 0; k < 4; k += 3) {
+            float z = (cur[k].z + prev[k].z) * 0.5f;
+            ex += hx * ((cur[k].x + prev[k].x) * 0.5f / z - cur[k].x / cur[k].z);
+            ey += hy * ((cur[k].y + prev[k].y) * 0.5f / z - cur[k].y / cur[k].z);
+        }
+        ex = sqrtf(ex * ex + ey * ey);
+        g_flat_blended++;
+        g_flat_sum += ex;
+        if (ex > g_flat_max)
+            g_flat_max = ex;
     }
     return out;
 }
@@ -2342,8 +2440,15 @@ static HRESULT WINAPI dev_draw_prim(void **i, D3DPRIMITIVETYPE pt, DWORD fvf, LP
         ;
     else if (shot)
         ;   /* (below, once it has its depth) */
-    else if (rec_enabled() && g_cur_bucket == 4)
-        prevs = world_prevs(g_display_raw_verts ? (const gfx_vertex *)g_display_raw_verts : (const gfx_vertex *)verts, n);
+    else if (rec_enabled() && g_cur_bucket == 4) {
+        static gfx_vertex fixed_sprite[4];
+        const gfx_vertex *raw = (const gfx_vertex *)(g_display_raw_verts ? g_display_raw_verts : verts);
+        prevs = sprite_prevs(raw, (const gfx_vertex *)verts, n, fixed_sprite);
+        if (prevs)
+            verts = fixed_sprite;
+        else
+            prevs = world_prevs(raw, n);
+    }
     else if (rec_enabled() && g_cur_bucket >= 5)
         prevs = background_prevs((const gfx_vertex *)verts, n, d->tex ? d->tex->tex : NULL);
     if (g_drop_clamped && g_cur_bucket == 4 && (pt == D3DPT_TRIANGLESTRIP || pt == D3DPT_TRIANGLELIST)) {

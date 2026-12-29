@@ -13,7 +13,12 @@
  *   - Size: it leaves small and grows to its full size, which the Attack stat sets.
  * At 60 and 120 fps ddshim.c also gives each quad its place a tick ago (shot_prevs).
  * The drawer is handed an adjusted copy of the description; the game's own is not touched.
- * MML_SHOT_LOG=1 logs each shot drawn. */
+ * MML_SHOT_LOG=1 logs each shot drawn.
+ *
+ * The same drawer makes every other flat effect of the world (smoke, enemy projectiles, fireballs,
+ * sparks), from four pools of objects. With no depth of their own the in-between frames could not
+ * place them, so they stood still there while the world moved behind them (issue #64): the drawer's
+ * end tells interp.c where each one is (report_sprite), whatever shot_fx says. */
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
@@ -27,7 +32,9 @@
 #include "game.h"
 #include "guest.h"
 #include "hook.h"
+#include "interp.h"
 #include "log.h"
+#include "mml.h"
 #include "shotfx.h"
 
 #define G_SITE_SPRITE     GA(0x4EBCA9u)   /* FUN_004EBC9C's start: EAX = the sprite description */
@@ -41,6 +48,11 @@
 #define PUFF_STRIDE       0x58u
 #define PUFF_SPRITE       0x14u
 #define SPRITE_BYTES      0x14u
+#define G_CAM_ROT         0x564CB4u       /* the drawer's world -> camera transform: float[9]... */
+#define G_CAM_TRANS       0x56F174u       /* ...and s32[3] */
+#define G_GTE_H           0x77EBDCu
+#define G_GTE_OFX         0x77EBCCu
+#define G_GTE_OFY         0x77EBD0u
 #define PL_JOINTS         0x4A8u          /* s16 x y z (+pad) per joint, world */
 #define JOINT_FOREARM     6               /* the buster arm: elbow... */
 #define JOINT_MUZZLE      7               /* ...and the joint the game starts shots at */
@@ -126,11 +138,68 @@ static void young_shot(int slot, uint32_t obj)
                    GVAR(uint16_t, g_copy + 0x10), g_shot[slot].off[0], g_shot[slot].off[1], g_shot[slot].off[2]);
 }
 
+/* the pools of objects drawn as sprites, and where the description is in an object */
+static const struct { uint32_t pool, stride, member; int count; } k_pools[] = {
+    { G_SHOT_POOL, SHOT_STRIDE, SHOT_SPRITE, SHOT_N },
+    { 0x57098Cu, 0x11Cu, 0x88u, 32 },
+    { G_PUFF_POOL, PUFF_STRIDE, PUFF_SPRITE, PUFF_N },
+    { 0x56FCB4u, 0x60u, 0x14u, 32 },
+};
+static uint32_t g_sprite, g_sprite_kind;    /* the sprite being built: its description, its object's type */
+static int g_sprite_misses;
+
+/* A sprite's quad is built: tell interp.c where it is in the world. S0..S2 on the drawer's stack
+ * are two corners and the centre before rounding, the other two corners are opposite those. */
+static void report_sprite(uint32_t esp, uint32_t pkt)
+{
+    const float *m = (const float *)GUEST(G_CAM_ROT);
+    const int32_t *t = (const int32_t *)GUEST(G_CAM_TRANS);
+    float w[3], cam[3], sx[4], sy[4], ox[4], oy[4], fx[4], fy[4], mx, my, hx = mml_h_x(), hy = GVAR(float, G_GTE_H);
+    int i;
+    for (i = 0; i < 3; i++)
+        w[i] = GVAR(int16_t, g_sprite + 8 + 2 * i);
+    for (i = 0; i < 3; i++)
+        cam[i] = m[i * 3] * w[0] + m[i * 3 + 1] * w[1] + m[i * 3 + 2] * w[2] + (float)t[i];
+    if (cam[2] < 1.0f || hx < 1.0f || hy < 1.0f)
+        return;
+    mx = GVAR(float, esp + 0x58);
+    my = GVAR(float, esp + 0x5C);
+    for (i = 0; i < 2; i++) {
+        sx[i] = GVAR(float, esp + 0x48 + 8 * i);
+        sy[i] = GVAR(float, esp + 0x4C + 8 * i);
+        sx[3 - i] = 2.0f * mx - sx[i];
+        sy[3 - i] = 2.0f * my - sy[i];
+    }
+    /* its point must project to the quad's centre, or this isn't where it is */
+    if (fabsf((float)GVAR(int32_t, G_GTE_OFX) + cam[0] * hx / cam[2] - mx) > 2.0f ||
+        fabsf((float)GVAR(int32_t, G_GTE_OFY) + cam[1] * hy / cam[2] - my) > 2.0f) {
+        if (g_sprite_misses++ < 5)
+            log_printf("sprites: %08X at %.0f %.0f %.0f is drawn at %.1f %.1f, not %.1f %.1f", g_sprite, w[0], w[1], w[2],
+                       mx, my, (float)GVAR(int32_t, G_GTE_OFX) + cam[0] * hx / cam[2],
+                       (float)GVAR(int32_t, G_GTE_OFY) + cam[1] * hy / cam[2]);
+        return;
+    }
+    for (i = 0; i < 4; i++) {
+        ox[i] = (sx[i] - mx) * cam[2] / hx;
+        oy[i] = (sy[i] - my) * cam[2] / hy;
+        fx[i] = sx[i] - (float)GVAR(int16_t, pkt + 8 + 8 * i);
+        fy[i] = sy[i] - (float)GVAR(int16_t, pkt + 10 + 8 * i);
+        if (fabsf(fx[i]) > 1.5f || fabsf(fy[i]) > 1.5f)
+            fx[i] = fy[i] = 0.0f;    /* (past what a packet can hold) */
+    }
+    interp_sprite(pkt, g_sprite, g_sprite_kind, cam, ox, oy, fx, fy);
+}
+
 static void on_sprite(regs_t *r)
 {
     uint32_t sprite = r->eax;
-    int shot, puff;
+    int shot, puff, i;
     g_cur_lead = -1.0f;
+    g_sprite = sprite;
+    g_sprite_kind = 0;
+    for (i = 0; i < (int)(sizeof k_pools / sizeof k_pools[0]); i++)
+        if (slot_of(sprite, k_pools[i].pool, k_pools[i].stride, k_pools[i].member, k_pools[i].count) >= 0)
+            g_sprite_kind = GVAR(uint16_t, sprite - k_pools[i].member + 1) | 0x10000u;
     if (!g_on || !g_copy)
         return;
     shot = slot_of(sprite, G_SHOT_POOL, SHOT_STRIDE, SHOT_SPRITE, SHOT_N);
@@ -157,8 +226,10 @@ static void on_sprite_end(regs_t *r)
     tag *t;
     int32_t z;
     int i;
-    if (g_cur_lead < 0.0f)
+    if (g_cur_lead < 0.0f) {
+        report_sprite(r->esp + 4, r->edx);
         return;
+    }
     z = GVAR(int32_t, r->esp + 4 + 0x68);   /* (+4: the hook's frame, as in packets.c) */
     for (i = 0; i < TAGS && g_tags[i].pkt != r->edx; i++)
         ;

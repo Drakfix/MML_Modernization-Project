@@ -94,6 +94,21 @@ typedef struct {
     int taken;             /* already the previous self of a shadow */
 } shadow_rec;
 
+/* A flat effect: one point in the world with a screen quad around it. The game keeps effects in
+ * fixed slots, so the same slot is the same effect, unless it ended and another one took it. */
+#define MAX_SPRITES 160u           /* the game has room for 144 */
+#define SPRITE_MAX_MOVE 400.0f     /* farther than this in a game frame it is another one */
+#define SPRITE_NEW_MOVE 60.0f      /* ... as is one this much past twice its last move */
+#define SPRITE_MAX_TURN 0.8f       /* corners that moved more than this part of the radius (a spin of
+                                    * 47 degrees, a jump in size) are not blended */
+typedef struct {
+    uint32_t pkt, id, kind;
+    interp_vec3 cam, prev;
+    float ox[4], oy[4], pox[4], poy[4], fx[4], fy[4];
+    float move;                    /* how far it went in the world into this frame, -1 unknown */
+    int has_prev;
+} sprite_rec;
+
 typedef struct {
     vrec *recs;
     unsigned count, ndyn;              /* records; model (not static) ones among them */
@@ -113,6 +128,8 @@ typedef struct {
     unsigned ninst;
     shadow_rec shadows[MAX_SHADOWS];
     unsigned nshadows;
+    sprite_rec sprites[MAX_SPRITES];
+    unsigned nsprites;
 } frame_set;
 enum { VEL_CAM = 1, VEL_WORLD = 2 };
 
@@ -407,6 +424,31 @@ void interp_shadow_corner(int corner, const float cam[3], float sx, float sy)
         r->next_in_cell = -1;
         r->inst = NO_INST;
     }
+}
+
+void interp_sprite(uint32_t pkt, uint32_t id, uint32_t kind, const float cam[3], const float ox[4], const float oy[4],
+                   const float fx[4], const float fy[4])
+{
+    frame_set *f;
+    sprite_rec *s;
+    if (!g_ready)
+        setup();
+    f = &g_sets[g_build];
+    if (f->nsprites >= MAX_SPRITES)
+        return;
+    s = &f->sprites[f->nsprites++];
+    s->pkt = pkt;
+    s->id = id;
+    s->kind = kind;
+    s->cam.x = cam[0];
+    s->cam.y = cam[1];
+    s->cam.z = cam[2];
+    memcpy(s->ox, ox, sizeof s->ox);
+    memcpy(s->oy, oy, sizeof s->oy);
+    memcpy(s->fx, fx, sizeof s->fx);
+    memcpy(s->fy, fy, sizeof s->fy);
+    s->move = -1.0f;
+    s->has_prev = 0;
 }
 
 static int grid_cell(float sx, float sy)
@@ -814,6 +856,81 @@ int interp_static_prev(const interp_vec3 *cur, interp_vec3 *prev)
     return 1;
 }
 
+/* give every flat effect its previous position: its own, or for one that has just appeared the
+ * same place in the world (it moves with the camera only) */
+static void link_sprites(void)
+{
+    frame_set *c;
+    const frame_set *p;
+    unsigned i, j;
+    int k;
+    if (g_cur < 0 || g_prev < 0)
+        return;
+    c = &g_sets[g_cur];
+    p = &g_sets[g_prev];
+    for (i = 0; i < c->nsprites; i++) {
+        sprite_rec *s = &c->sprites[i];
+        const sprite_rec *q = NULL;
+        interp_vec3 still;
+        float r2 = 0, turn2 = 0;
+        if (!interp_static_prev(&s->cam, &still))
+            continue;
+        s->prev = still;
+        s->has_prev = 1;
+        memcpy(s->pox, s->ox, sizeof s->pox);
+        memcpy(s->poy, s->oy, sizeof s->poy);
+        for (j = 0; j < p->nsprites && !q; j++)
+            if (p->sprites[j].id == s->id && p->sprites[j].kind == s->kind)
+                q = &p->sprites[j];
+        if (!q)
+            continue;
+        {
+            float d = sqrtf(dist2(&still, &q->cam));
+            if (d > SPRITE_MAX_MOVE || (q->move >= 0.0f && d > 2.0f * q->move + SPRITE_NEW_MOVE))
+                continue;
+            s->move = d;
+        }
+        s->prev = q->cam;
+        for (k = 0; k < 4; k++) {
+            float dx = q->ox[k] - s->ox[k], dy = q->oy[k] - s->oy[k];
+            float r = s->ox[k] * s->ox[k] + s->oy[k] * s->oy[k], t = dx * dx + dy * dy;
+            r2 = r > r2 ? r : r2;
+            turn2 = t > turn2 ? t : turn2;
+        }
+        if (turn2 <= SPRITE_MAX_TURN * SPRITE_MAX_TURN * r2) {
+            memcpy(s->pox, q->ox, sizeof s->pox);
+            memcpy(s->poy, q->oy, sizeof s->poy);
+        }
+    }
+}
+
+int interp_sprite_lookup(uint32_t pkt, interp_vec3 cur[4], interp_vec3 prev[4], float fx[4], float fy[4])
+{
+    const frame_set *c;
+    unsigned i;
+    int k;
+    if (!g_ready || g_cur < 0)
+        return 0;
+    c = &g_sets[g_cur];
+    for (i = 0; i < c->nsprites; i++) {
+        const sprite_rec *s = &c->sprites[i];
+        if (s->pkt != pkt)
+            continue;
+        for (k = 0; k < 4; k++) {
+            cur[k].x = s->cam.x + s->ox[k];
+            cur[k].y = s->cam.y + s->oy[k];
+            cur[k].z = s->cam.z;
+            prev[k].x = s->prev.x + s->pox[k];
+            prev[k].y = s->prev.y + s->poy[k];
+            prev[k].z = s->prev.z;
+            fx[k] = s->fx[k];
+            fy[k] = s->fy[k];
+        }
+        return s->has_prev ? 2 : 1;
+    }
+    return 0;
+}
+
 int interp_residual(const interp_vec3 *cur, const interp_vec3 *prev, interp_vec3 *resid)
 {
     interp_vec3 still;
@@ -902,7 +1019,9 @@ void interp_frame_end(void)
     link_previous();
     camera_motion();
     make_motion();
+    link_sprites();
     g_sets[g_build].count = g_sets[g_build].ndyn = g_sets[g_build].ninst = g_sets[g_build].nshadows = 0;
+    g_sets[g_build].nsprites = 0;
     g_sets[g_build].gen++;
     g_sets[g_build].cam.valid = 0;
     g_recent_gen++;
@@ -913,6 +1032,7 @@ void interp_frame_dropped(void)
     if (!g_ready)
         return;
     g_sets[g_build].count = g_sets[g_build].ndyn = g_sets[g_build].ninst = g_sets[g_build].nshadows = 0;
+    g_sets[g_build].nsprites = 0;
     g_sets[g_build].gen++;
     g_sets[g_build].cam.valid = 0;
     g_recent_gen++;
